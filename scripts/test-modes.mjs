@@ -15,12 +15,10 @@ async function availablePort() {
 async function withServer(mode, configured, verify) {
   const port = await availablePort();
   const origin = `http://127.0.0.1:${port}`;
-  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' };
-  delete env.CFOS_MODE;
-  delete env.CFOS_SUPABASE_URL;
-  delete env.CFOS_SUPABASE_PUBLISHABLE_KEY;
-  delete env.CFOS_STAGE_ORIGIN;
-  if (mode) env.CFOS_MODE = mode;
+  const env = {
+    ...process.env, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production',
+    CFOS_MODE: mode ?? '', CFOS_SUPABASE_URL: '', CFOS_SUPABASE_PUBLISHABLE_KEY: '', CFOS_STAGE_ORIGIN: '',
+  };
   if (configured) Object.assign(env, {
     CFOS_SUPABASE_URL: 'http://127.0.0.1:1',
     CFOS_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture',

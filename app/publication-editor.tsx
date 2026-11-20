@@ -67,15 +67,15 @@ export default function Editor({ item, audit, run }: {
       if (run({ type: 'edit', id: item.id, copy }, 'Publication saved.')) setChanges({});
     }}>
       <label className="field">Title<input required value={copy.title} onChange={event => setChanges({ ...changes, title: event.target.value })} /></label>
-      <label className="field">Format<select value={copy.format} onChange={event => setChanges({ ...changes, format: event.target.value })}>
+      <div className="field"><label htmlFor="publication-format">Format</label><select id="publication-format" value={copy.format} onChange={event => setChanges({ ...changes, format: event.target.value })}>
         {!channelFor(item.format) && <option>{item.format}</option>}
         {Object.keys(formats).map(format => <option key={format}>{format}</option>)}
-      </select></label>
-      <label className="field">Draft<textarea rows={8} value={copy.body} onChange={event => setChanges({ ...changes, body: event.target.value })}
+      </select></div>
+      <div className="field"><label htmlFor="publication-copy">Draft</label><textarea id="publication-copy" rows={8} value={copy.body} onChange={event => setChanges({ ...changes, body: event.target.value })}
         aria-describedby={copy.format === 'Carousel' || copy.format === 'Reels storyboard' ? 'copy-help' : undefined} />
         {copy.format === 'Carousel' && <small id="copy-help">Separate slides with blank lines.</small>}
         {copy.format === 'Reels storyboard' && <small id="copy-help">Separate scenes with blank lines. Include visual directions and narration as needed.</small>}
-      </label>
+      </div>
       <button className="button primary" disabled={!dirty || !copy.title.trim()} type="submit"><Check size={18} /> Save publication</button>
     </form>}
     <Preview copy={copy} />

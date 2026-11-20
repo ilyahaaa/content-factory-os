@@ -1,0 +1,84 @@
+import 'server-only';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database, ProjectArgs, PublicationArgs, Scope } from './database';
+import { canRun, type PublicationOperation } from './validation';
+
+export class RepositoryError extends Error {
+  constructor(readonly code: 'forbidden' | 'conflict' | 'invalid' | 'unavailable') {
+    super({
+      forbidden: 'This organization, project or action is unavailable to your account.',
+      conflict: 'This publication changed. Reload to review the latest version before retrying.',
+      invalid: 'The action is unavailable for this status or a required field is invalid.',
+      unavailable: 'The workspace could not be loaded or updated. Try again shortly.',
+    }[code]);
+  }
+}
+
+function result<T>(response: { data: T; error: { code: string } | null }): NonNullable<T> {
+  if (response.error) {
+    const code = response.error.code;
+    if (code === '42501' || code === 'PGRST301' || code === 'PGRST303') throw new RepositoryError('forbidden');
+    if (code === '40001') throw new RepositoryError('conflict');
+    if (code.startsWith('22') || code === '23514') throw new RepositoryError('invalid');
+    throw new RepositoryError('unavailable');
+  }
+  if (response.data === null || response.data === undefined) throw new RepositoryError('forbidden');
+  return response.data;
+}
+
+export function stageRepository(client: SupabaseClient<Database>, userId: string) {
+  async function membership(tenant: string) {
+    return result(await client.from('memberships').select('role').eq('tenant_id', tenant).eq('user_id', userId).maybeSingle());
+  }
+
+  async function project(scope: Scope) {
+    return result(await client.from('projects').select('id, name')
+      .eq('tenant_id', scope.tenant).eq('id', scope.project).maybeSingle());
+  }
+
+  return {
+    async organizations() {
+      const [tenants, memberships] = await Promise.all([
+        client.from('tenants').select('id, name').order('name').order('id'),
+        client.from('memberships').select('tenant_id, role').eq('user_id', userId),
+      ]);
+      const roles = new Map(result(memberships).map(row => [row.tenant_id, row.role]));
+      return result(tenants).flatMap(tenant => {
+        const role = roles.get(tenant.id);
+        return role ? [{ ...tenant, role }] : [];
+      });
+    },
+    async projects(tenant: string) {
+      await membership(tenant);
+      return result(await client.from('projects').select('id, name').eq('tenant_id', tenant).order('name').order('id'));
+    },
+    async workspace(scope: Scope, publication?: string) {
+      const { role } = await membership(scope.tenant);
+      const selectedProject = await project(scope);
+      const { tenant, project: projectId } = scope;
+      const publications = () => client.from('publications').select('*')
+        .eq('tenant_id', tenant).eq('project_id', projectId).is('deleted_at', null);
+      const [brand, items, events, selected] = await Promise.all([
+        client.from('brand_configurations').select('audience, voice')
+          .eq('tenant_id', tenant).eq('project_id', projectId).maybeSingle(),
+        publications().order('updated_at', { ascending: false }).order('id').limit(100),
+        client.from('audit_events').select('*').eq('tenant_id', tenant).eq('project_id', projectId)
+          .order('created_at', { ascending: false }).order('id').limit(100),
+        publication ? publications().eq('id', publication).maybeSingle() : null,
+      ]);
+      return { role, project: selectedProject, brand: result(brand), items: result(items),
+        events: result(events), selected: selected ? result(selected) : null };
+    },
+    async createProject(args: ProjectArgs) {
+      const member = await membership(args.p_tenant);
+      if (member.role !== 'owner') throw new RepositoryError('forbidden');
+      return result(await client.rpc('cfos_create_project', args));
+    },
+    async applyPublication(args: PublicationArgs) {
+      const member = await membership(args.p_tenant);
+      if (!canRun(member.role, args.p_action as PublicationOperation)) throw new RepositoryError('forbidden');
+      await project({ tenant: args.p_tenant, project: args.p_project });
+      return result(await client.rpc('cfos_apply_publication', args));
+    },
+  };
+}

@@ -41,11 +41,11 @@ const transitions: Record<Action, readonly [readonly Status[], Status]> = {
   revise: [['in_review', 'approved', 'scheduled'], 'draft'],
 };
 
-export function canEdit(item: Publication) {
+export function canEdit(item: Pick<Publication, 'status'>) {
   return item.status === 'idea' || item.status === 'draft';
 }
 
-export function availableActions(item: Publication) {
+export function availableActions(item: Pick<Publication, 'status'>) {
   return actions.filter(action => transitions[action][0].includes(item.status));
 }
 

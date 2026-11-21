@@ -19,20 +19,27 @@ psql_in() {
   docker exec -i "$container" psql -X -q --set=ON_ERROR_STOP=1 -U postgres -d "$database" "$@"
 }
 
-migration=supabase/migrations/20261121000000_tenant_workflow.sql
+migrations=(supabase/migrations/*.sql)
+apply_migrations() {
+  for migration in "${migrations[@]}"; do psql_in "$1" < "$migration"; done
+}
 psql_in cfos_test < tests/db/auth-stub.sql
-psql_in cfos_test < "$migration"
+apply_migrations cfos_test
 psql_in cfos_test < tests/db/rls.sql
+psql_in cfos_test < tests/db/telegram.sql
 
 psql_in cfos_test -c "insert into public.tenants (name) values ('Restore fixture')"
 docker exec "$container" pg_dump -U postgres -Fc -f /tmp/cfos-backup.dump cfos_test
+psql_in cfos_test < supabase/telegram-rollback.sql
 psql_in cfos_test < supabase/rollback.sql
 [[ $(psql_in cfos_test -Atc "select to_regclass('public.tenants') is null and to_regclass('auth.users') is not null") == t ]]
-psql_in cfos_test < "$migration"
+apply_migrations cfos_test
 
 docker exec "$container" createdb -U postgres cfos_restore
 docker exec "$container" pg_restore --exit-on-error -U postgres -d cfos_restore /tmp/cfos-backup.dump
 [[ $(psql_in cfos_restore -Atc 'select name from public.tenants') == 'Restore fixture' ]]
 psql_in cfos_restore -c "delete from public.tenants where name = 'Restore fixture'"
 psql_in cfos_restore < tests/db/rls.sql
+psql_in cfos_restore < tests/db/telegram.sql
 echo 'Rollback, migration reapplication, backup and restore verified on disposable PostgreSQL.'
+node tests/db/telegram-webhook.mjs "$container"

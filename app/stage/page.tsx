@@ -7,6 +7,7 @@ import { createProject, signOut } from './actions';
 import { ProjectForm, SignOutForm } from './forms';
 import { StageUnavailable } from './status';
 import { ProjectWorkspace } from './project-workspace';
+import { IdeaInbox } from './idea-inbox';
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -17,7 +18,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   if (session.status === 'unavailable') return <StageUnavailable />;
 
   const repo = stageRepository(session.client, session.userId);
-  const { org, project, publication } = await searchParams;
+  const { org, project, publication, view } = await searchParams;
   let data;
   try {
     const organizations = await repo.organizations();
@@ -47,6 +48,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   }
 
   const { organizations, tenant, projects, selectedProject, workspace } = data;
+  const scope = tenant && workspace ? { tenant: tenant.id, project: workspace.project.id } : null;
   return <>
     <header className="topbar stage-topbar">
       <strong>Content Factory OS</strong>
@@ -81,8 +83,9 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         <h2>Set up a project in {tenant.name}</h2>
         <ProjectForm key={tenant.id} action={createProject.bind(null, tenant.id)} />
       </section>}
-      {workspace && tenant && <ProjectWorkspace key={`${tenant.id}/${workspace.project.id}`}
-        scope={{ tenant: tenant.id, project: workspace.project.id }} workspace={workspace} />}
+      {workspace && scope && (view === 'inbox'
+        ? <IdeaInbox key={`${scope.tenant}/${scope.project}`} scope={scope} client={session.client} userId={session.userId} />
+        : <ProjectWorkspace key={`${scope.tenant}/${scope.project}`} scope={scope} workspace={workspace} />)}
     </main>
   </>;
 }

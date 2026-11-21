@@ -18,6 +18,21 @@ type Audit = {
   action: string; actor_id: string; note: string | null; created_at: string; publication_revision: number | null;
 };
 
+export type TelegramIdea = {
+  tenant_id: string; project_id: string; id: string; bot_id: number; update_id: number; body: string;
+  status: 'new' | 'dismissed' | 'converted'; publication_id: string | null;
+  created_at: string; message_at: string;
+};
+export type TelegramConnection = {
+  tenant_id: string; project_id: string; id: string; bot_id: number; telegram_user_id: number; telegram_chat_id: number;
+  activated_at: string | null; revoked_at: string | null; pairing_expires_at: string;
+};
+export type TelegramDelivery = {
+  tenant_id: string; project_id: string; bot_id: number; update_id: number;
+  status: 'sending' | 'retry' | 'sent' | 'failed' | 'uncertain';
+  retry_at: string; created_at: string;
+};
+
 export type PublicationArgs = {
   p_tenant: string; p_project: string; p_action: string; p_publication?: string; p_revision?: number;
   p_title?: string; p_body?: string; p_format?: Format; p_initial_status?: 'idea' | 'draft';
@@ -35,11 +50,24 @@ export type Database = {
       brand_configurations: ReadOnlyTable<Brand>;
       publications: ReadOnlyTable<ServerPublication>;
       audit_events: ReadOnlyTable<Audit>;
+      incoming_ideas: ReadOnlyTable<TelegramIdea>;
+      telegram_connections: ReadOnlyTable<TelegramConnection>;
+      telegram_deliveries: ReadOnlyTable<TelegramDelivery>;
     };
     Views: Record<never, never>;
     Functions: {
       cfos_create_project: { Args: ProjectArgs; Returns: string };
       cfos_apply_publication: { Args: PublicationArgs; Returns: string };
+      cfos_telegram_request_link: {
+        Args: { p_tenant: string; p_project: string; p_bot: number; p_user: string; p_chat: string }; Returns: string;
+      };
+      cfos_telegram_revoke_link: {
+        Args: { p_tenant: string; p_project: string; p_link: string }; Returns: boolean;
+      };
+      cfos_telegram_triage: {
+        Args: { p_tenant: string; p_project: string; p_idea: string; p_action: 'dismiss' | 'convert'; p_format?: Format };
+        Returns: string | null;
+      };
     };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;

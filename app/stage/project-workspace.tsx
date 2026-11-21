@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { stageRepository } from '../../lib/stage/repository';
 import type { Scope } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
+import { inboxPath } from '../../lib/telegram/inbox';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
 import { channelFor, statusLabels } from '../workflow';
@@ -21,6 +22,7 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
         <h2>{workspace.project.name}</h2>
         <span className="count">{role}</span>
       </div>
+      {canRun(role, 'create') && <Link href={inboxPath(scope)} className="button secondary" prefetch={false}>Idea Inbox</Link>}
       <details className="audit">
         <summary>Brand configuration</summary>
         <dl><dt>Audience</dt><dd>{brand.audience}</dd><dt>Voice</dt><dd>{brand.voice}</dd></dl>

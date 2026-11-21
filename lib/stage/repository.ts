@@ -14,7 +14,7 @@ export class RepositoryError extends Error {
   }
 }
 
-function result<T>(response: { data: T; error: { code: string } | null }): NonNullable<T> {
+export function result<T>(response: { data: T; error: { code: string } | null }): NonNullable<T> {
   if (response.error) {
     const code = response.error.code;
     if (code === '42501' || code === 'PGRST301' || code === 'PGRST303') throw new RepositoryError('forbidden');

@@ -1,0 +1,141 @@
+name: Codex Development Agent (opt-in)
+
+# Disabled until repository variable CFOS_AGENT_ENABLED is set to 'true'.
+# Scheduled mode processes at most one explicitly labeled issue per day.
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Trusted GitHub issue number to implement"
+        required: true
+        type: string
+  schedule:
+    - cron: '15 2 * * *'
+
+concurrency:
+  group: cfos-development-agent
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    if: vars.CFOS_AGENT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Choose one approved issue
+        id: task
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_ISSUE: ${{ inputs.issue_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          issue="$MANUAL_ISSUE"
+          if [ -z "$issue" ]; then
+            issue="$(gh issue list --state open --label 'agent:ready' --limit 1 --json number --jq '.[0].number // empty')"
+          fi
+          if [ -z "$issue" ]; then
+            echo "No queued issue; no AI call will run."
+            echo "run_agent=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$issue" =~ ^[0-9]+$ ]]; then
+            echo "Invalid issue number" >&2
+            exit 1
+          fi
+          # Only repository owner's own issues are executable task specifications.
+          author="$(gh api "repos/$GITHUB_REPOSITORY/issues/$issue" --jq '.user.login')"
+          if [ "$author" != "ilyahaaa" ]; then
+            echo "Issue author is not the trusted project owner" >&2
+            exit 1
+          fi
+          if gh pr list --state open --search "issue:$issue" --json number --jq 'length' | grep -q '^[1-9]'; then
+            echo "Issue already has an open PR; skipping" >&2
+            echo "run_agent=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh issue view "$issue" --json title,body --jq '.title + "\n\n" + .body' > .agent-task.md
+          echo "issue=$issue" >> "$GITHUB_OUTPUT"
+          echo "run_agent=true" >> "$GITHUB_OUTPUT"
+          git switch -c "agent/issue-$issue-$GITHUB_RUN_ID"
+
+      - name: Prepare dependencies
+        if: steps.task.outputs.run_agent == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install without scripts
+        if: steps.task.outputs.run_agent == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Run bounded Codex task
+        if: steps.task.outputs.run_agent == 'true'
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          permission-profile: ':workspace'
+          prompt-file: '.github/agent-instructions.md'
+
+      - name: Guard file boundaries
+        if: steps.task.outputs.run_agent == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never let agent alter workflows, infrastructure scripts, credentials,
+          # dependency manifests, or other root-level configuration.
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            [ "$path" = '.agent-task.md' ] && continue
+            case "$path" in
+              app/*|lib/*|tests/*|docs/*|supabase/*|README.md) ;;
+              *) echo "Agent attempted disallowed path: $path" >&2; exit 1 ;;
+            esac
+          done < <( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u )
+
+      - name: Verify work
+        if: steps.task.outputs.run_agent == 'true'
+        id: verify
+        continue-on-error: true
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Create review-only PR
+        if: steps.task.outputs.run_agent == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.task.outputs.issue }}
+          CHECKS: ${{ steps.verify.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f .agent-task.md
+          git add -A -- app lib tests docs supabase README.md
+          if git diff --cached --quiet; then
+            echo "No changes were produced."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Agent: implement issue #$ISSUE"
+          branch="$(git branch --show-current)"
+          git -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          args=()
+          if [ "$CHECKS" != 'success' ]; then args+=(--draft); fi
+          gh pr create --base main --head "$branch" \
+            --title "Agent implementation for issue #$ISSUE" \
+            --body "Related to #$ISSUE. Automated Codex-generated change; **human review required**. Verification outcome: $CHECKS. No automatic merge, deployment, external account connection, or billing." \
+            "${args[@]}"
+          # Remove from the opt-in scheduled queue after a PR exists.
+          gh issue edit "$ISSUE" --remove-label 'agent:ready' || true

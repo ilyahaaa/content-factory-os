@@ -5,13 +5,14 @@ import { useFormStatus } from 'react-dom';
 import type { ServerPublication } from '../../lib/stage/database';
 import { formats, type Action } from '../workflow';
 
-export type FormState = { error?: string; values?: Record<string, string> };
+export type FormState = { error?: string; message?: string; values?: Record<string, string> };
 type ActionHandler = (state: FormState, form: FormData) => Promise<FormState>;
 
 export function StageForm({ action, children }: { action: ActionHandler; children: (values: Record<string, string>) => ReactNode }) {
   const [state, submit] = useActionState(action, {});
   return <form action={submit} className="stage-form">
     {state.error && <p className="stage-error" role="alert">{state.error}</p>}
+    {state.message && <p className="notice" role="status">{state.message}</p>}
     {children(state.values ?? {})}
   </form>;
 }

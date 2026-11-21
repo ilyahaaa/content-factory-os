@@ -198,3 +198,8 @@ select, .field input, .field textarea { min-width: 0; }
 .stage-error { background: #fff1ec; color: #7e2414; border-radius: 8px; padding: 9px; margin-bottom: 12px; }
 .stage-workflow > form + form { margin-top: 12px; }
 .stage-events time { white-space: normal; }
+
+.inbox-list { display: grid; gap: 12px; margin-top: 14px; }
+.inbox-list li { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.inbox-copy { white-space: pre-wrap; margin: 8px 0; }
+.inbox-list form { margin-top: 8px; }

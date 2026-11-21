@@ -1,0 +1,68 @@
+import Link from 'next/link';
+import type { stageRepository } from '../../lib/stage/repository';
+import type { Scope } from '../../lib/stage/database';
+import { stagePath } from '../../lib/stage/paths';
+import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
+import CopyPreview from '../copy-preview';
+import { channelFor, statusLabels } from '../workflow';
+import { applyPublication } from './actions';
+import { CreatePublicationForm, DeletePublicationForm, EditPublicationForm, WorkflowForm } from './forms';
+
+type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
+
+export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace: Workspace }) {
+  const { tenant, project } = scope;
+  const { role, brand, selected, items, events } = workspace;
+  const action = applyPublication.bind(null, scope);
+  const editable = selected && allowEdit(role, selected);
+  return <>
+    <section className="panel detail-panel stage-project">
+      <div className="section-heading">
+        <h2>{workspace.project.name}</h2>
+        <span className="count">{role}</span>
+      </div>
+      <details className="audit">
+        <summary>Brand configuration</summary>
+        <dl><dt>Audience</dt><dd>{brand.audience}</dd><dt>Voice</dt><dd>{brand.voice}</dd></dl>
+      </details>
+      {canRun(role, 'create') && <details className="audit">
+        <summary>New publication</summary>
+        <CreatePublicationForm action={action} />
+      </details>}
+    </section>
+    <div className="studio-grid">
+      <section className="panel studio-list" aria-labelledby="stage-publications">
+        <div className="panel-header"><h2 id="stage-publications">Publications</h2></div>
+        {!items.length && <p className="empty">No publications in this project yet.</p>}
+        {items.length === 100 && <p className="empty">Showing the 100 most recently updated publications.</p>}
+        {items.map(item => <Link key={item.id} href={stagePath(tenant, project, item.id)} prefetch={false}
+          aria-current={item.id === selected?.id ? 'page' : undefined}
+          className={`studio-row ${item.id === selected?.id ? 'selected' : ''}`}>
+          <strong>{item.title}</strong>
+          <span><small>{item.format}</small><span className={`badge ${item.status.replaceAll('_', '-')}`}>{statusLabels[item.status]}</span></span>
+        </Link>)}
+      </section>
+      <section className="panel editor stage-editor" aria-label="Publication editor">
+        {selected ? <div key={`${selected.id}/${selected.revision}`}>
+          <h2>{selected.title}</h2>
+          <p className="stage-hint">{statusLabels[selected.status]} · Revision {selected.revision}
+            {selected.scheduled_on ? <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></> : null}</p>
+          {editable && <EditPublicationForm action={action} item={selected} />}
+          <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
+          <p className="stage-hint">Channel · {channelFor(selected.format)}</p>
+          <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />
+          {editable && <DeletePublicationForm action={action} item={selected} />}
+        </div> : <p className="empty">Select a publication to open its editor.</p>}
+      </section>
+    </div>
+    <section className="panel detail-panel stage-project" aria-labelledby="stage-audit">
+      <h2 id="stage-audit">Recent project activity</h2>
+      <ol className="audit stage-events">{events.map(event => <li key={event.id}>
+        <strong>{event.action.replaceAll('_', ' ')}</strong> · <time dateTime={event.created_at}>{event.created_at}</time>
+        {event.publication_revision && <> · Revision {event.publication_revision}</>}
+        <p>Actor <code>{event.actor_id}</code>{event.publication_id && <> · Publication <code>{event.publication_id}</code></>}</p>
+        {event.note && <p>{event.note}</p>}
+      </li>)}</ol>
+    </section>
+  </>;
+}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Check, FileText } from 'lucide-react';
+import CopyPreview from './copy-preview';
 import { availableActions, canEdit, channelFor, formats, statusLabels, type Action, type AuditEvent, type Command, type Copy, type Publication } from './workflow';
 
 const labels: Record<Action, string> = {
@@ -22,20 +23,6 @@ export function AuditHistory({ audit }: { audit: AuditEvent[] }) {
       {event.note && <p>{event.note}</p>}
     </li>)}</ol>
   </details>;
-}
-
-function Preview({ copy }: { copy: Copy }) {
-  const entries = copy.body.split(/\n\s*\n/).map(entry => entry.trim()).filter(Boolean);
-  const structured = copy.format === 'Carousel' || copy.format === 'Reels storyboard';
-  const label = copy.format === 'Carousel' ? 'Slide' : 'Scene';
-  const heading = copy.format === 'Carousel' ? 'Instagram carousel copy' : copy.format === 'Reels storyboard' ? 'Reels script and storyboard' : copy.format;
-  return <section className="copy-preview" aria-labelledby="preview-heading">
-    <h3 id="preview-heading">{heading} preview</h3>
-    <strong>{copy.title}</strong>
-    {!copy.body.trim() ? <p>Draft copy will appear here.</p> : structured ?
-      <ol>{entries.map((entry, index) => <li key={index}><strong>{label} {index + 1}</strong><div>{entry}</div></li>)}</ol> :
-      <p>{copy.body}</p>}
-  </section>;
 }
 
 export default function Editor({ item, audit, run }: {
@@ -78,7 +65,7 @@ export default function Editor({ item, audit, run }: {
       </div>
       <button className="button primary" disabled={!dirty || !copy.title.trim()} type="submit"><Check size={18} /> Save publication</button>
     </form>}
-    <Preview copy={copy} />
+    <CopyPreview copy={copy} />
     {item.status === 'in_review' && <label className="field">Rejection note<textarea rows={2} value={note} onChange={event => setNote(event.target.value)} /></label>}
     {item.status === 'approved' && <label className="field">Publication date<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>}
     {item.status === 'scheduled' && <p>Publication date · <time dateTime={item.date}>{item.date}</time></p>}

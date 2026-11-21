@@ -1,0 +1,101 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import type { Scope } from '../../lib/stage/database';
+import { stagePath } from '../../lib/stage/paths';
+import { RepositoryError, stageRepository } from '../../lib/stage/repository';
+import { requestClient, stageSession } from '../../lib/stage/session';
+import { projectInput, publicationInput } from '../../lib/stage/validation';
+import type { FormState } from './forms';
+
+const unavailable = { error: 'The workspace service is unavailable. Try again shortly.' };
+
+export async function signIn(_previous: FormState, form: FormData): Promise<FormState> {
+  const client = await requestClient(true);
+  if (!client) return { error: 'Staging authentication is disabled or missing configuration.' };
+  const email = form.get('email');
+  const password = form.get('password');
+  if (typeof email !== 'string' || !email.trim() || email.length > 320 ||
+      typeof password !== 'string' || !password || password.length > 1024) {
+    return { error: 'Enter your email and password.' };
+  }
+  try {
+    const { error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) return error.status === 429
+      ? { error: 'Too many sign-in attempts. Wait and try again.' }
+      : error.status && error.status < 500
+        ? { error: 'Sign-in failed. Check your credentials or contact your workspace administrator.' }
+        : unavailable;
+  } catch {
+    return unavailable;
+  }
+  redirect('/stage');
+}
+
+export async function signOut(): Promise<FormState> {
+  const client = await requestClient(true);
+  if (!client) return unavailable;
+  try {
+    const { error } = await client.auth.signOut({ scope: 'local' });
+    if (error) return { error: 'Sign-out failed. Try again.' };
+  } catch {
+    return unavailable;
+  }
+  redirect('/stage/login');
+}
+
+async function authorizedRepository() {
+  const session = await stageSession(true);
+  if (session.status === 'signed-out') redirect('/stage/login');
+  if (session.status !== 'ready') return;
+  return stageRepository(session.client, session.userId);
+}
+
+function actionError(value: unknown) {
+  return value instanceof RepositoryError ? { error: value.message } : unavailable;
+}
+
+export async function createProject(tenant: string, _previous: FormState, form: FormData): Promise<FormState> {
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  const values = retain(form, { name: 100, audience: 1000, voice: 1000 });
+  let args;
+  try {
+    args = projectInput(tenant, form);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : unavailable.error, values };
+  }
+  let project: string;
+  try {
+    project = await repo.createProject(args);
+  } catch (error) {
+    return { ...actionError(error), values };
+  }
+  redirect(stagePath(args.p_tenant, project));
+}
+
+function retain(form: FormData, limits: Record<string, number>) {
+  return Object.fromEntries(Object.entries(limits).flatMap(([name, limit]) => {
+    const value = form.get(name);
+    return typeof value === 'string' && value.length <= limit ? [[name, value]] : [];
+  }));
+}
+
+export async function applyPublication(scope: Scope, _previous: FormState, form: FormData): Promise<FormState> {
+  const repo = await authorizedRepository();
+  const values = retain(form, { title: 160, body: 20000, format: 50, initialStatus: 5, date: 10, note: 2000 });
+  if (!repo) return { ...unavailable, values };
+  let args;
+  try {
+    args = publicationInput(scope, form);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : unavailable.error, values };
+  }
+  let id: string;
+  try {
+    id = await repo.applyPublication(args);
+  } catch (error) {
+    return { ...actionError(error), values };
+  }
+  redirect(stagePath(args.p_tenant, args.p_project, args.p_action === 'delete' ? undefined : id));
+}

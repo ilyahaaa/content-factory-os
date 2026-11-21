@@ -177,3 +177,24 @@ a.list-row:hover { background: #faf7ff; }
 .settings-panel legend { font-weight: 700; }
 .settings-panel fieldset { min-width: 0; }
 select, .field input, .field textarea { min-width: 0; }
+
+.stage-main { max-width: 1200px; }
+.stage-topbar { flex-wrap: wrap; }
+.stage-login { max-width: 530px; margin: 30px auto 0; }
+.stage-login h1 { font-size: clamp(1.8rem, 4vw, 2.5rem); }
+.stage-login > p { color: var(--muted); margin: 14px 0; }
+.stage-context { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
+.stage-context form { flex: 1 1 240px; min-width: 0; }
+.stage-context label { margin-bottom: 6px; }
+.stage-context select { margin-bottom: 8px; }
+.stage-project { margin-block: 18px; overflow-wrap: anywhere; }
+.stage-project details > :not(summary) { margin-top: 12px; }
+.stage-project dt { font-weight: 700; }
+.stage-project dd + dt { margin-top: 8px; }
+.stage-form { min-width: 0; }
+.stage-editor, .stage-error, .stage-events { overflow-wrap: anywhere; }
+.stage-editor h2, .stage-hint { margin-bottom: 12px; }
+.stage-hint { color: var(--muted); font-size: .875rem; }
+.stage-error { background: #fff1ec; color: #7e2414; border-radius: 8px; padding: 9px; margin-bottom: 12px; }
+.stage-workflow > form + form { margin-top: 12px; }
+.stage-events time { white-space: normal; }

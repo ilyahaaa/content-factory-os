@@ -8,6 +8,8 @@ export function TelegramLinkForm({ action }: { action: Action }) {
   return <StageForm action={action}>{() => <>
     <label className="field">Verified Telegram user ID<input name="user" inputMode="numeric" required pattern="[1-9][0-9]{0,15}" /></label>
     <label className="field">Verified private chat ID<input name="chat" inputMode="numeric" required pattern="[1-9][0-9]{0,15}" /></label>
+    <label><input name="commands" type="checkbox" /> Enable production commands for this member</label>
+    <label className="field">Member Auth UUID for commands<input name="actor" maxLength={36} placeholder="Leave empty to use your Owner account" /></label>
     <Submit>Generate pairing code</Submit>
   </>}</StageForm>;
 }

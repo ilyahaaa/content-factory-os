@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { runSampleJob } from '../../lib/production/runner.ts';
+import { handleTelegramWebhook, telegramTransport } from '../../lib/telegram/webhook.ts';
+
+const [container] = process.argv.slice(2);
+assert.match(container, /^[a-f0-9]{12,64}$/);
+const tenant = 'aaaaaaaa-0000-0000-0000-000000000101';
+const otherTenant = 'bbbbbbbb-0000-0000-0000-000000000102';
+const owner = '10000000-0000-0000-0000-000000000101';
+const otherOwner = '10000000-0000-0000-0000-000000000102';
+const editor = '10000000-0000-0000-0000-000000000103';
+const reviewer = '10000000-0000-0000-0000-000000000104';
+const bot = 415;
+const config = { botId: bot, webhook: 'https://pilot.example.test/api/telegram/webhook',
+  secret: 'production_sample_mock_secret_only' };
+
+function sql(text, vars = {}, { actor, login = 'postgres' } = {}) {
+  const params = Object.entries({ ...vars, claims: JSON.stringify({ sub: actor }), tenant, otherTenant, owner,
+    otherOwner, editor, reviewer, bot }).flatMap(([key, value]) => ['-v', `${key}=${value}`]);
+  const path = actor ? "set local role authenticated;\nset local request.jwt.claims = :'claims';" : '';
+  const result = spawnSync('docker', ['exec', '-i', container, 'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'postgres', '-d', 'cfos_test', ...params], {
+    input: `begin;\nset session authorization ${login};\n${path}\n${text}\ncommit;\n`, encoding: 'utf8',
+  });
+  if (result.status !== 0) throw new Error(result.stderr);
+  return result.stdout.trim();
+}
+
+sql(`
+  create role cfos_telegram_test login inherit in role cfos_telegram_worker;
+  create role cfos_content_test login inherit in role cfos_content_runner;
+  create role cfos_unscoped_test login inherit in role cfos_telegram_worker, cfos_content_runner;
+  insert into auth.users values (:'owner'), (:'otherOwner'), (:'editor'), (:'reviewer');
+  insert into public.tenants (id, name) values (:'tenant', 'Production A'), (:'otherTenant', 'Production B');
+  insert into public.memberships (tenant_id, user_id, role) values
+    (:'tenant', :'owner', 'owner'), (:'tenant', :'editor', 'editor'), (:'tenant', :'reviewer', 'reviewer'),
+    (:'otherTenant', :'otherOwner', 'owner');
+`);
+const project = sql("select cfos_create_project(:'tenant', 'Pilot A', 'Audience A', 'Voice A');", {}, { actor: owner });
+const secondProject = sql("select cfos_create_project(:'tenant', 'Pilot A2', 'Audience A2', 'Voice A2');", {}, { actor: owner });
+const otherProject = sql("select cfos_create_project(:'otherTenant', 'Pilot B', 'Audience B', 'Voice B');", {}, { actor: otherOwner });
+const scope = { project, secondProject, otherProject };
+sql(`
+  insert into cfos_private.telegram_command_logins values ('cfos_telegram_test', :'bot');
+  insert into cfos_private.content_runner_projects values ('cfos_content_test', :'tenant', :'project');
+`, scope);
+const createLink = (user, actor, projectKey = project, org = tenant, ownerActor = owner) => sql(
+  "select cfos_telegram_request_actor_link(:'org', :'projectKey', :'bot', :'user', :'user', :'actor');",
+  { org, projectKey, user, actor }, { actor: ownerActor });
+assert.throws(() => createLink(801, otherOwner), /Member unavailable/);
+assert.throws(() => createLink(801, editor, project, tenant, editor), /Operation is unavailable/);
+const links = new Map([
+  [801, createLink(801, editor)],
+  [802, createLink(802, reviewer)],
+  [803, createLink(803, otherOwner, otherProject, otherTenant, otherOwner)],
+  [804, createLink(804, owner, secondProject)],
+]);
+const dated = Math.floor(Date.now() / 1000);
+let update = 1000;
+const replies = [];
+let retry = false;
+const send = telegramTransport('synthetic-token', async (url, init) => {
+  const body = JSON.parse(init.body);
+  replies.push(body);
+  if (retry) {
+    retry = false;
+    return Response.json({ ok: false, error_code: 429, parameters: { retry_after: 1 } }, { status: 429 });
+  }
+  return Response.json({ ok: true, result: url.endsWith('/answerCallbackQuery') ? true : { message_id: replies.length } });
+});
+
+function incoming(user, payload, updateId, login = 'cfos_telegram_test') {
+  const message = { message_id: updateId, date: dated, chat: { type: 'private', id: user } };
+  const from = { id: user, is_bot: false };
+  const raw = typeof payload === 'string' ? { message: { ...message, from, text: payload } }
+    : { callback_query: { id: `callback-${updateId}`, data: payload.data, message, from } };
+  const request = new Request(config.webhook, { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': config.secret },
+    body: JSON.stringify({ update_id: updateId, ...raw }) });
+  return handleTelegramWebhook(request, config, { send, store: {
+    async receive(botId, event) {
+      return JSON.parse(sql(`select coalesce(cfos_telegram_receive(:'botId', :'updateId', :'userId', :'chatId', :'messageId',
+        :'messageAt', :'kind', nullif(:'text', '')), 'null'::jsonb);`, { botId, ...event, text: event.text ?? '' }, { login }));
+    },
+    async finish(botId, updateId, lease, outcome) {
+      return sql("select cfos_telegram_finish(:'botId', :'updateId', :'lease', :'status', :'delay');",
+        { botId, updateId, lease, status: outcome.status, delay: outcome.delay ?? 1 }, { login }) || null;
+    },
+  } });
+}
+async function command(user, text) {
+  const previous = replies.length;
+  assert.equal((await incoming(user, text, ++update)).status, 200);
+  assert.equal(replies.length, previous + 1);
+  return replies.at(-1);
+}
+const click = (user, data) => command(user, { data });
+const button = (reply, label) => reply.reply_markup.inline_keyboard.flat().find(item => item.text === label).callback_data;
+for (const [user, code] of links) assert.match((await command(user, '/start ' + code)).text, /confirmed/);
+const prev = replies.length;
+assert.equal((await incoming(899, '/new Outsider', ++update)).status, 200);
+assert.equal((await incoming(801, '/new Unscoped', ++update, 'cfos_unscoped_test')).status, 200);
+assert.equal(replies.length, prev);
+assert.match((await command(802, '/new Invalid reviewer input')).text, /Only an Owner or Editor/);
+
+const ideaUpdate = ++update;
+retry = true;
+assert.equal((await incoming(801, '/new carousel\nSynthetic price comparison', ideaUpdate)).status, 503);
+const firstReply = replies.at(-1).text;
+const job = firstReply.split('/status ')[1];
+assert.match(job, /^[a-f\d-]{36}$/);
+sql("update telegram_deliveries set retry_at = now() - interval '1 second' where update_id = :'ideaUpdate';", { ideaUpdate });
+assert.equal((await incoming(801, '/new Changed replay', ideaUpdate)).status, 200);
+assert.equal(replies.at(-1).text, firstReply);
+assert.equal((await incoming(801, '/new Changed replay', ideaUpdate)).status, 200);
+assert.equal(sql('select count(id) from content_jobs;', {}, { actor: editor }), '1');
+assert.equal(sql("select body from incoming_ideas where tenant_id = :'tenant';", {}, { actor: editor }), 'Synthetic price comparison');
+assert.match((await command(801, '/status ' + job)).text, /queued/);
+assert.match((await command(803, '/status ' + job)).text, /Job unavailable/);
+assert.match((await command(804, '/status ' + job)).text, /Job unavailable/);
+assert.equal(sql("select cfos_content_claim();", {}, { login: 'cfos_unscoped_test' }), '');
+assert.throws(() => sql('select id from content_jobs;', {}, { login: 'cfos_telegram_test' }), /permission denied/);
+assert.throws(() => sql('select id from publications;', {}, { login: 'cfos_content_test' }), /permission denied/);
+assert.throws(() => sql('select cfos_content_claim();', {}, { actor: owner }), /permission denied/);
+
+const worker = { login: 'cfos_content_test' };
+const claim = () => JSON.parse(sql("select coalesce(cfos_content_claim(), 'null'::jsonb);", {}, worker));
+const lease = claim();
+assert.equal(lease.id, job);
+assert.equal(claim(), null);
+sql("update content_jobs set lease_expires_at = now() - interval '1 second' where id = :'job';", { job });
+let currentLease;
+const result = await runSampleJob({
+  async claim() { currentLease = claim(); return currentLease; },
+  async finish(newJob, sample) {
+    assert.notEqual(newJob.lease, lease.lease);
+    assert.equal(sample.copy.parts.length, 5);
+    const params = { project, job, lease: newJob.lease, stale: lease.lease, sample: JSON.stringify(sample) };
+    assert.equal(sql("select cfos_content_finish(:'tenant', :'project', :'job', :'stale', :'sample');", params, worker), '');
+    assert.equal(sql("select cfos_content_finish(:'otherTenant', :'project', :'job', :'lease', :'sample');", params, worker), '');
+    return sql("select cfos_content_finish(:'tenant', :'project', :'job', :'lease', :'sample');", params, worker);
+  },
+});
+assert.equal(result, 'completed');
+assert.equal(claim(), null);
+assert.equal(sql("select cfos_content_finish(:'tenant', :'project', :'job', :'lease', null);",
+  { project, job, lease: currentLease.lease }, worker), '');
+const status = (await command(801, '/status ' + job)).text;
+assert.match(status, /completed.*Attempts: 2/);
+const publication = status.split('/drafts ')[1];
+assert.match((await command(803, '/drafts ' + publication)).text, /Draft unavailable/);
+assert.match((await command(804, '/drafts ' + publication)).text, /Draft unavailable/);
+assert.match((await command(801, '/drafts')).text, /Synthetic price comparison/);
+const draft = await command(801, '/drafts ' + publication);
+assert.match(draft.text, /Sample draft/);
+const submit = button(draft, 'Request review');
+assert.match((await click(802, submit)).text, /button is unavailable/);
+assert.match((await click(801, submit)).text, /Submitted/);
+
+const reviewerDraft = await command(802, '/drafts ' + publication);
+const staleApproval = button(reviewerDraft, 'Approve this version');
+assert.match((await click(803, staleApproval)).text, /button is unavailable/);
+const item = { ...scope, publication };
+const versionArgs = ":'tenant', :'project'";
+sql(`select cfos_apply_publication(${versionArgs}, 'revise', :'publication', 3);
+  select cfos_apply_publication(${versionArgs}, 'edit', :'publication', 4, 'Revised draft', 'Updated human copy', 'Carousel');
+  select cfos_apply_publication(${versionArgs}, 'submit', :'publication', 5);`, item, { actor: editor });
+assert.match((await click(802, staleApproval)).text, /draft changed/);
+assert.equal((await command(801, '/drafts ' + publication)).reply_markup, undefined);
+const current = await command(802, '/drafts ' + publication);
+assert.match(current.text, /Updated human copy/);
+const approve = button(current, 'Approve this version');
+assert.match((await click(802, approve)).text, /Exact review version approved/);
+assert.match((await click(802, approve)).text, /button is unavailable/);
+assert.equal(sql("select status from publications where id = :'publication';", item, { actor: owner }), 'approved');
+assert.equal(sql(`select v.body from publication_review_versions v join approvals a
+  using (tenant_id, project_id, publication_id, review_revision) where a.publication_id = :'publication'
+  and a.actor_id = :'reviewer' and a.decision = 'approved';`, item, { actor: owner }), 'Updated human copy');
+assert.equal(sql("select count(*) from publication_review_versions where publication_id = :'publication';", item, { actor: owner }), '2');
+assert.equal(sql('select count(id) from content_jobs;', {}, { actor: otherOwner }), '0');
+assert.equal(sql('select count(*) from publication_review_versions;', {}, { actor: otherOwner }), '0');
+assert.throws(() => sql("update publication_review_versions set body = 'Changed';", {}, { actor: owner }), /permission denied/);
+
+assert.throws(() => sql(`select cfos_apply_publication(${versionArgs}, 'publish', :'publication', 7);`, item,
+  { actor: editor }), /Action is unavailable/);
+sql(`select cfos_apply_publication(${versionArgs}, 'schedule', :'publication', 7, p_date => '2035-01-01');`, item, { actor: editor });
+assert.match((await command(802, '/plan 2035-01-01')).text, /2035-01-01 · scheduled · Revised draft/);
+assert.match((await command(803, '/plan 2035-01-01')).text, /No scheduled items/);
+
+// The per-connection pilot limit remains in force. Age receipts for later smoke steps.
+sql("update telegram_deliveries set created_at = now() - interval '2 minutes' where bot_id = :'bot';");
+assert.match((await command(803, '/new reels Other tenant topic')).text, /queued/);
+assert.equal(claim(), null);
+assert.match((await command(801, '/new Future revoked topic')).text, /queued/);
+sql("delete from memberships where tenant_id = :'tenant' and user_id = :'editor';");
+assert.equal(sql("select count(*) from telegram_connections where actor_user_id = :'editor' and revoked_at is not null;"), '1');
+const afterRemoval = replies.length;
+assert.equal((await incoming(801, '/drafts', ++update)).status, 200);
+assert.equal(replies.length, afterRemoval);
+assert.equal(await runSampleJob({
+  async claim() { return claim(); },
+  async finish(entry, sample) {
+    return sql("select cfos_content_finish(:'tenant', :'project', :'job', :'lease', :'sample');",
+      { project, job: entry.id, lease: entry.lease, sample: JSON.stringify(sample) }, worker);
+  },
+}), 'failed');
+assert.equal(sql("select failure from content_jobs where failure is not null;"), 'access_revoked');
+
+console.log('Telegram commands → PostgreSQL queue → sample runner → immutable review → approval passed with two tenants and mock Telegram.');

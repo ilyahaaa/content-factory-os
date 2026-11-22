@@ -56,9 +56,11 @@ export function inboxRepository(client: SupabaseClient<Database>, userId: string
           ...link, expired: Date.parse(link.pairing_expires_at) <= now,
         })) : [] };
     },
-    async requestLink(bot: number, user: string, chat: string) {
+    async requestLink(bot: number, user: string, chat: string, commands: boolean, actor?: string) {
       await requireAccess(true);
-      return result(await client.rpc('cfos_telegram_request_link', { ...args, p_bot: bot, p_user: user, p_chat: chat }));
+      const values = { ...args, p_bot: bot, p_user: user, p_chat: chat };
+      if (commands) return result(await client.rpc('cfos_telegram_request_actor_link', { ...values, p_actor: actor }));
+      return result(await client.rpc('cfos_telegram_request_link', values));
     },
     async revoke(connection: string) {
       await requireAccess(true);

@@ -31,9 +31,12 @@ export async function requestTelegramLink(scope: Scope, _previous: FormState, fo
   if (!repo || !config) return unavailable;
   const user = form.get('user');
   const chat = form.get('chat');
+  const commands = form.get('commands') === 'on';
+  const actor = form.get('actor');
   if (!telegramId(user) || !telegramId(chat)) return { error: 'Enter the verified numeric user and private chat IDs.' };
+  if (commands && actor && !isUuid(actor)) return { error: 'Enter a valid organization member UUID.' };
   try {
-    const code = await repo.requestLink(config.botId, user, chat);
+    const code = await repo.requestLink(config.botId, user, chat, commands, isUuid(actor) ? actor : undefined);
     revalidatePath('/stage');
     return { message: `Share this one-time command privately with the verified sender. It expires in 15 minutes: /start ${code}` };
   } catch (error) {

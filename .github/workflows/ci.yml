@@ -35,5 +35,5 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: bash scripts/test-db.sh
+      - run: npm run test:db
       - run: bash scripts/test-telegram-tls.sh

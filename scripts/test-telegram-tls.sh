@@ -4,9 +4,12 @@ cd "$(dirname "$0")/.."
 
 cert_dir=$(mktemp -d)
 container=
-runner_pid=
+runner_pids=()
 cleanup() {
-  if [[ -n "$runner_pid" ]]; then kill "$runner_pid" 2>/dev/null || true; wait "$runner_pid" || true; fi
+  if (( ${#runner_pids[@]} )); then
+    kill "${runner_pids[@]}" 2>/dev/null || true
+    wait "${runner_pids[@]}" || true
+  fi
   if [[ -n "$container" ]]; then docker stop "$container" >/dev/null; fi
   rm -rf -- "$cert_dir"
 }
@@ -72,16 +75,21 @@ select cfos_telegram_request_actor_link('aaaaaaaa-0000-0000-0000-000000000001', 
 set session authorization cfos_telegram_login;
 select cfos_telegram_receive(415, 1000, 801, 801, 1000, now(), 'pair', :'code') is not null;
 SQL
-CONTENT_RUNNER_DATABASE_URL="postgresql://cfos_content_login:$CFOS_TLS_TEST_PASSWORD@localhost:${port##*:}/cfos_tls_test" \
-  CONTENT_RUNNER_DATABASE_CA="$(cat "$cert_dir/ca.pem")" \
-  node scripts/content-runner.ts --watch > "$cert_dir/runner.log" 2>&1 &
-runner_pid=$!
+for runner in 1 2; do
+  CONTENT_RUNNER_DATABASE_URL="postgresql://cfos_content_login:$CFOS_TLS_TEST_PASSWORD@localhost:${port##*:}/cfos_tls_test" \
+    CONTENT_RUNNER_DATABASE_CA="$(cat "$cert_dir/ca.pem")" \
+    node scripts/content-runner.ts --watch > "$cert_dir/runner-$runner.log" 2>&1 &
+  runner_pids+=("$!")
+done
+runner_connections() {
+  psql_in -Atc "select count(*) from pg_stat_activity join pg_stat_ssl using (pid) where usename = 'cfos_content_login' and ssl"
+}
 for ((attempt = 0; attempt < 20; attempt++)); do
-  if [[ $(psql_in -Atc "select count(*) from pg_stat_activity where usename = 'cfos_content_login'") == 1 ]]; then break; fi
+  if [[ $(runner_connections) == 2 ]]; then break; fi
   sleep 1
 done
-kill -0 "$runner_pid"
-[[ $(psql_in -Atc "select count(*) from pg_stat_activity where usename = 'cfos_content_login'") == 1 ]]
+kill -0 "${runner_pids[@]}"
+[[ $(runner_connections) == 2 ]]
 psql_in <<'SQL'
 set session authorization cfos_telegram_login;
 select cfos_telegram_receive(415, 1001, 801, 801, 1001, now(), 'command', '/new Synthetic runner smoke') is not null;
@@ -92,7 +100,7 @@ for ((attempt = 0; attempt < 20; attempt++)); do
 done
 [[ $(psql_in -Atc "select status || ':' || attempt from content_jobs") == 'completed:1' ]]
 [[ $(psql_in -Atc 'select count(*) from publications') == 1 ]]
-kill -TERM "$runner_pid"
-wait "$runner_pid"
-runner_pid=
-echo 'Local watch runner processed a newly queued sample over verified TLS and exited on SIGTERM.'
+kill -TERM "${runner_pids[@]}"
+for runner_pid in "${runner_pids[@]}"; do wait "$runner_pid"; done
+runner_pids=()
+echo 'Two local TLS watch runners processed one newly queued job exactly once and exited on SIGTERM.'

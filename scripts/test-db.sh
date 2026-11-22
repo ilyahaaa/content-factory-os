@@ -62,11 +62,23 @@ psql_in cfos_test -c "delete from auth.users where id = '10000000-0000-0000-0000
 echo 'Additive Telegram migration preserved all existing RLS policies, ACLs and fixture data.'
 docker exec "$container" createdb -U postgres -T cfos_test cfos_upgrade
 psql_in cfos_upgrade < tests/db/production-upgrade.sql
+[[ $(psql_in cfos_upgrade -At < supabase/operators/pilot-preflight.sql) == 'ready|7|4|0' ]]
+legacy_contract() {
+  psql_in cfos_upgrade -At < tests/db/stage-rls-contract.sql
+  psql_in cfos_upgrade -Atc "select i.id, i.body, i.status, c.id, c.activated_at, d.status
+    from public.incoming_ideas i join public.telegram_deliveries d using (tenant_id, project_id, bot_id, update_id)
+    join public.telegram_connections c on (c.tenant_id, c.project_id, c.id) = (d.tenant_id, d.project_id, d.connection_id)"
+}
+legacy_before=$(legacy_contract)
+[[ "$legacy_before" == *'Legacy Telegram idea|new|'*'|sent' ]]
 psql_in cfos_upgrade < "${migrations[2]}"
+psql_in cfos_upgrade < supabase/operators/telegram-worker.sql
+[[ $(legacy_contract) == "$legacy_before" ]]
 [[ $(psql_in cfos_upgrade -Atc "select v.body from public.publication_review_versions v join public.approvals a using (tenant_id, project_id, publication_id, review_revision)") == 'Legacy copy' ]]
 psql_in cfos_upgrade < supabase/production-rollback.sql
+[[ $(legacy_contract) == "$legacy_before" ]]
 [[ $(psql_in cfos_upgrade -Atc "select body || ':' || status from public.publications") == 'Legacy copy:approved' ]]
-echo 'Legacy review snapshot migration and rollback verified.'
+echo 'Populated upgrade and rollback preserved the legacy approval, activated Telegram link, delivered Inbox idea and Stage RLS/ACL contract.'
 
 psql_in cfos_test < "${migrations[2]}"
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'stop_review_schema|7|4|0' ]]

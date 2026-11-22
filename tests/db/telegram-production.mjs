@@ -218,6 +218,23 @@ assert.match((await command(801, '/schedule ' + publication + ' 8 2035-01-01')).
 assert.match((await command(802, '/plan 2035-01-01')).text, /Europe\/Moscow.*2035-01-01 · scheduled · Revised draft/s);
 assert.match((await command(803, '/plan 2035-01-01')).text, /No scheduled items/);
 
+// A distinct review exercises rejection without resetting the scheduled publication.
+ageReceipts();
+const returned = sql(`select cfos_apply_publication(${versionArgs}, 'create',
+  p_title => 'Return fixture', p_format => 'Threads text', p_initial_status => 'draft');`, item, { actor: editor });
+sql(`select cfos_apply_publication(${versionArgs}, 'edit', :'returned', 1,
+  'Return fixture', 'Copy that needs another review', 'Threads text');`, { ...item, returned }, { actor: editor });
+const readyToSubmit = await command(801, '/drafts ' + returned);
+assert.match((await click(801, button(readyToSubmit, 'Request review'))).text, /Submitted/);
+const toReject = await command(802, '/drafts ' + returned);
+const reject = button(toReject, 'Return to draft');
+assert.match((await click(802, reject)).text, /Returned to draft/);
+assert.match((await click(802, reject)).text, /button is unavailable/);
+assert.match((await click(802, button(toReject, 'Approve this version'))).text, /draft changed/);
+assert.match((await command(801, '/schedule ' + returned + ' 4 2035-01-01')).text, /Action unavailable/);
+assert.equal(sql("select decision from approvals where publication_id = :'returned';",
+  { returned }, { actor: owner }), 'rejected');
+
 // The per-connection pilot limit remains in force. Age receipts for later smoke steps.
 ageReceipts();
 assert.match((await command(803, '/new reels Other tenant topic')).text, /queued/);
@@ -250,4 +267,4 @@ assert.equal(await runSampleJob({
 }), 'failed');
 assert.equal(sql("select failure from content_jobs where failure = 'access_revoked';"), 'access_revoked');
 
-console.log('Telegram commands → PostgreSQL queue → sample runner → immutable review → approval passed with two tenants and mock Telegram.');
+console.log('Mock Telegram → Inbox → PostgreSQL retry/backoff/recovery → sample draft → immutable review → rejection or approval → scheduling passed with two tenants.');

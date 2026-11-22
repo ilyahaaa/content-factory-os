@@ -13,3 +13,13 @@ select cfos_apply_publication(:'tenant', :'project', 'create',
 select cfos_apply_publication(:'tenant', :'project', 'edit', :'draft', 1, 'Existing draft', 'Legacy copy', 'Threads text');
 select cfos_apply_publication(:'tenant', :'project', 'submit', :'draft', 2);
 select cfos_apply_publication(:'tenant', :'project', 'approve', :'draft', 3);
+
+-- Seed an activated legacy sender and a delivered Inbox idea through the original RPCs.
+select cfos_telegram_request_link(:'tenant', :'project', 500, 501, 501) as code \gset
+reset role;
+set session authorization cfos_telegram_login;
+select cfos_telegram_receive(500, 1, 501, 501, 1, now(), 'pair', :'code')->>'lease' as pair_lease \gset
+select cfos_telegram_finish(500, 1, :'pair_lease', 'sent', null);
+select cfos_telegram_receive(500, 2, 501, 501, 2, now(), 'text', 'Legacy Telegram idea')->>'lease' as idea_lease \gset
+select cfos_telegram_finish(500, 2, :'idea_lease', 'sent', null);
+reset session authorization;

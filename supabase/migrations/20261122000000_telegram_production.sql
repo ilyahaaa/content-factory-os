@@ -13,6 +13,7 @@ grant usage on schema public to cfos_content_runner;
 alter table public.telegram_connections add column actor_user_id uuid references auth.users on delete restrict;
 alter table public.telegram_deliveries drop constraint telegram_deliveries_kind_check;
 alter table public.telegram_deliveries add column command_reply jsonb;
+alter table public.projects add column editorial_timezone text not null default 'UTC';
 alter table public.telegram_deliveries add constraint telegram_deliveries_kind_check
   check (kind in ('pair', 'text', 'media', 'too_long', 'command'));
 
@@ -318,6 +319,15 @@ declare
   token uuid;
   target uuid;
   day date;
+  project_timezone text;
+  item_args text[];
+  requested_revision integer;
+  page integer := 1;
+  pages integer;
+  page_size constant integer := 1400;
+  preview_body text;
+  replacement text;
+  draft_command text;
 begin
   select role into member_role from public.memberships
     where tenant_id = link.tenant_id and user_id = link.actor_user_id;
@@ -370,16 +380,24 @@ begin
     return jsonb_build_object('text', message);
   end if;
 
+  if command in ('/plan', '/schedule') then
+    select p.editorial_timezone into project_timezone from public.projects p
+      where (p.tenant_id, p.id) = (link.tenant_id, link.project_id);
+    if not exists (select 1 from pg_catalog.pg_timezone_names where name = project_timezone) then
+      return jsonb_build_object('text', 'Ask the operator to configure a valid project timezone.');
+    end if;
+  end if;
+
   if command = '/plan' then
-    day := (statement_timestamp() at time zone 'UTC')::date;
+    day := (statement_timestamp() at time zone project_timezone)::date;
     if argument <> '' then
       if argument !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
-        return jsonb_build_object('text', 'Use /plan or /plan YYYY-MM-DD (UTC).');
+        return jsonb_build_object('text', 'Use /plan or /plan YYYY-MM-DD.');
       end if;
       begin
         day := argument::date;
       exception when datetime_field_overflow or invalid_datetime_format then
-        return jsonb_build_object('text', 'Use a valid date in YYYY-MM-DD format (UTC).');
+        return jsonb_build_object('text', 'Use a valid date in YYYY-MM-DD format.');
       end;
     end if;
     select string_agg(item, linebreak order by scheduled_on, id) into message from (
@@ -388,7 +406,7 @@ begin
         and deleted_at is null and status in ('scheduled', 'published') and scheduled_on >= day
         order by scheduled_on, id limit 10
     ) planned;
-    return jsonb_build_object('text', 'Schedule from ' || day::text || ' (UTC, up to 10)' || linebreak ||
+    return jsonb_build_object('text', 'Schedule from ' || day::text || ' (' || project_timezone || ', up to 10)' || linebreak ||
       coalesce(message, 'No scheduled items.'));
   end if;
 
@@ -418,8 +436,8 @@ begin
       else 'Returned to draft.' end);
   end if;
 
-  if command <> '/drafts' then return null; end if;
-  if argument = '' then
+  if command not in ('/drafts', '/edit', '/revise', '/schedule') then return null; end if;
+  if command = '/drafts' and argument = '' then
     select string_agg(item, linebreak || linebreak order by updated_at desc, id) into message from (
       select updated_at, id, status || ' · ' || title || linebreak || '/drafts ' || id::text as item
         from public.publications where (tenant_id, project_id) = (link.tenant_id, link.project_id)
@@ -429,13 +447,98 @@ begin
     return jsonb_build_object('text', coalesce(message, 'No drafts in this project.'));
   end if;
 
+  item_args := regexp_match(argument,
+    '^([0-9a-fA-F-]{36})(?: ([0-9]{1,9}))?(?: ([0-9]{1,2}))?$');
+  if command = '/edit' then
+    item_args := regexp_match(argument, '^([0-9a-fA-F-]{36}) ([0-9]{1,9}) ([0-9]{1,2})[[:space:]]+(.+)$');
+  elsif command = '/schedule' then
+    item_args := regexp_match(argument, '^([0-9a-fA-F-]{36}) ([0-9]{1,9}) ([0-9]{4}-[0-9]{2}-[0-9]{2})$');
+  end if;
+  if item_args is null or item_args[1] !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return jsonb_build_object('text', 'Open /drafts for available drafts and commands.');
+  end if;
+  if command = '/revise' and item_args[3] is not null then
+    return jsonb_build_object('text', 'Use /revise with the draft ID and revision.');
+  end if;
+  target := item_args[1]::uuid;
+  requested_revision := item_args[2]::integer;
+  if command in ('/drafts', '/edit') then page := coalesce(item_args[3]::integer, 1); end if;
+  if command <> '/drafts' and member_role not in ('owner', 'editor') then
+    return jsonb_build_object('text', 'Only an Owner or Editor can change this draft.');
+  end if;
   select * into draft from public.publications
     where (tenant_id, project_id, id) = (link.tenant_id, link.project_id, target) and deleted_at is null
-    for share;
+    for update;
   if not found then return jsonb_build_object('text', 'Draft unavailable. Open /drafts to find a draft in this project.'); end if;
-  message := draft.title || linebreak || draft.format || ' · ' || draft.status || ' · revision ' || draft.revision::text;
-  if draft.body = '' or char_length(message) + char_length(draft.body) > 1950 then
-    return jsonb_build_object('text', message || linebreak || 'Open the web editor to view or review the full text.');
+  draft_command := '/drafts ' || draft.id::text;
+  if (command <> '/drafts' or requested_revision is not null) and draft.revision is distinct from requested_revision then
+    return jsonb_build_object('text', 'The draft changed. Open ' || draft_command || ' for its current version.');
+  end if;
+
+  preview_body := draft.body;
+  if draft.status = 'in_review' then
+    select v.body into preview_body from public.publication_review_versions v
+      where (v.tenant_id, v.project_id, v.publication_id, v.review_revision) =
+        (link.tenant_id, link.project_id, draft.id, draft.review_revision)
+        and (v.title, v.body, v.format) = (draft.title, draft.body, draft.format);
+    if not found then return jsonb_build_object('text', 'The review snapshot is unavailable.'); end if;
+  end if;
+  pages := greatest(1, (char_length(preview_body) + page_size - 1) / page_size);
+  if page not between 1 and pages then return jsonb_build_object('text', 'Page unavailable. Open ' || draft_command); end if;
+  if command = '/edit' and draft.status = 'draft' then
+    replacement := left(draft.body, (page - 1) * page_size) || item_args[4] ||
+      substr(draft.body, page * page_size + 1);
+    if char_length(item_args[4]) > page_size or char_length(replacement) > 20000 then
+      return jsonb_build_object('text', 'Use at most 1,400 characters per replacement and 20,000 per draft.');
+    end if;
+    perform cfos_private.apply_publication_as(link.actor_user_id, link.tenant_id, link.project_id,
+      'edit', draft.id, draft.revision, draft.title, replacement, draft.format);
+    return jsonb_build_object('text', 'Draft updated. Open ' || draft_command);
+  elsif command = '/revise' and draft.status in ('in_review', 'approved', 'scheduled') then
+    perform cfos_private.apply_publication_as(link.actor_user_id, link.tenant_id, link.project_id,
+      'revise', draft.id, draft.revision);
+    return jsonb_build_object('text', 'Returned to draft. A new approval is required. Open ' || draft_command);
+  elsif command = '/schedule' and draft.status = 'approved' then
+    begin
+      day := item_args[3]::date;
+    exception when datetime_field_overflow or invalid_datetime_format then
+      return jsonb_build_object('text', 'Use a valid date in YYYY-MM-DD format.');
+    end;
+    if day < (statement_timestamp() at time zone project_timezone)::date then
+      return jsonb_build_object('text', 'Choose today or a future date in ' || project_timezone || '.');
+    end if;
+    begin
+      perform cfos_private.apply_publication_as(link.actor_user_id, link.tenant_id, link.project_id,
+        'schedule', draft.id, draft.revision, p_date => day);
+    exception when invalid_parameter_value then
+      return jsonb_build_object('text', 'Explicit approval of the current review is required.');
+    end;
+    return jsonb_build_object('text', 'Scheduled for ' || day::text || ' (' || project_timezone || ').');
+  elsif command <> '/drafts' then
+    return jsonb_build_object('text', 'Action unavailable for the current status. Open ' || draft_command);
+  end if;
+
+  message := draft.title || linebreak || draft.format || ' · ' || draft.status || ' · revision ' ||
+    draft.revision::text || ' · page ' || page::text || '/' || pages::text ||
+    linebreak || linebreak || substr(preview_body, (page - 1) * page_size + 1, page_size);
+  if draft.status = 'draft' and member_role in ('owner', 'editor') then
+    message := message || linebreak || '/edit ' || draft.id::text || ' ' || draft.revision::text || ' ' ||
+      page::text || ' <replacement>';
+  end if;
+  if page > 1 then
+    message := message || linebreak || draft_command || ' ' || draft.revision::text || ' ' || (page - 1)::text;
+  end if;
+  if page < pages then
+    return jsonb_build_object('text', message || linebreak ||
+      draft_command || ' ' || draft.revision::text || ' ' || (page + 1)::text);
+  end if;
+  if member_role in ('owner', 'editor') then
+    if draft.status in ('approved', 'in_review', 'scheduled') then
+      message := message || linebreak || '/revise ' || draft.id::text || ' ' || draft.revision::text;
+    end if;
+    if draft.status = 'approved' then
+      message := message || linebreak || '/schedule ' || draft.id::text || ' ' || draft.revision::text || ' YYYY-MM-DD';
+    end if;
   end if;
   foreach action in array case
     when draft.status = 'draft' and member_role in ('owner', 'editor') and draft.body ~ '[^[:space:]]' then array['submit']
@@ -449,7 +552,7 @@ begin
       'data', 'review:' || token::text
     ));
   end loop;
-  return jsonb_build_object('text', message || linebreak || linebreak || draft.body, 'buttons', buttons);
+  return jsonb_build_object('text', message, 'buttons', buttons);
 end;
 $$;
 revoke all on function cfos_private.telegram_command(public.telegram_connections, bigint, bigint, timestamptz, text)

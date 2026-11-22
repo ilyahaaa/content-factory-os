@@ -39,6 +39,29 @@ test('activate checks both endpoint responses and confirms registration without 
   assert.deepEqual(result, { active: true, expectedUrl: true, pending: 0, lastErrorReported: false });
 });
 
+test('Telegram review activation opts in and verifies the callback subscription', async () => {
+  for (const verified of [true, false]) {
+    let registered = false;
+    const result = runTelegramOperator('activate', { ...env, TELEGRAM_REVIEW_CALLBACKS: '1' }, async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/getWebhookInfo')) return Response.json({ ok: true, result: {
+        url: registered ? env.TELEGRAM_WEBHOOK_URL : '',
+        pending_update_count: 0,
+        allowed_updates: verified ? ['message', 'callback_query'] : ['message'],
+      } });
+      if (url.endsWith('/setWebhook')) {
+        assert.equal(typeof init?.body, 'string');
+        assert.deepEqual(JSON.parse(String(init?.body)).allowed_updates, ['message', 'callback_query']);
+        registered = true;
+        return Response.json({ ok: true, result: true });
+      }
+      return new Response(null, { status: new Headers(init?.headers).has('x-telegram-bot-api-secret-token') ? 400 : 403 });
+    });
+    if (verified) assert.equal((await result).active, true);
+    else await assert.rejects(result, /did not confirm both message and callback updates/);
+  }
+});
+
 test('activation and pause never mutate a different registered webhook', async () => {
   for (const command of ['activate', 'pause']) {
     await assert.rejects(() => runTelegramOperator(command, env, async input => {

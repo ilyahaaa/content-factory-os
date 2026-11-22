@@ -225,4 +225,6 @@ alter table public.telegram_deliveries add constraint telegram_deliveries_kind_c
   check (kind in ('pair', 'text', 'media', 'too_long'));
 alter table public.telegram_connections drop column actor_user_id;
 
+alter table public.projects drop column editorial_timezone;
+
 commit;

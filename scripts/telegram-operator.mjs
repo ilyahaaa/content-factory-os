@@ -90,10 +90,16 @@ export async function runTelegramOperator(command, env = process.env, fetcher = 
     (await post(url, {}, { 'X-Telegram-Bot-Api-Secret-Token': secret })).status !== 400) {
     reject('Endpoint check failed. Expect HTTP 403 without the secret and 400 for signed empty JSON.');
   }
-  if (await api('setWebhook', { url, secret_token: secret, allowed_updates: ['message'],
+  const reviewCallbacks = env.TELEGRAM_REVIEW_CALLBACKS === '1';
+  const allowedUpdates = reviewCallbacks ? ['message', 'callback_query'] : ['message'];
+  if (await api('setWebhook', { url, secret_token: secret, allowed_updates: allowedUpdates,
     max_connections: 1, drop_pending_updates: false }) !== true) reject('Telegram did not confirm activation.');
   const updated = await info();
   if (updated.url !== url) reject('Telegram did not report the expected URL after activation.');
+  if (reviewCallbacks && (!Array.isArray(updated.allowed_updates) ||
+    !allowedUpdates.every(type => updated.allowed_updates.includes(type)))) {
+    reject('Telegram did not confirm both message and callback updates after activation.');
+  }
   return status(updated, url);
 }
 

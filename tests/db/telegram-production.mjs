@@ -163,39 +163,73 @@ const staleApproval = button(reviewerDraft, 'Approve this version');
 assert.match((await click(803, staleApproval)).text, /button is unavailable/);
 const item = { ...scope, publication };
 const versionArgs = ":'tenant', :'project'";
-sql(`select cfos_apply_publication(${versionArgs}, 'revise', :'publication', 3);
-  select cfos_apply_publication(${versionArgs}, 'edit', :'publication', 4, 'Revised draft', 'Updated human copy', 'Carousel');
-  select cfos_apply_publication(${versionArgs}, 'submit', :'publication', 5);`, item, { actor: editor });
+const ageReceipts = () => sql("update telegram_deliveries set created_at = now() - interval '2 minutes' where bot_id = :'bot';");
+ageReceipts();
+assert.match((await command(801, '/revise ' + publication + ' 3')).text, /new approval/);
+assert.match((await command(803, '/edit ' + publication + ' 4 1 Cross-tenant copy')).text, /Draft unavailable/);
+assert.match((await command(802, '/edit ' + publication + ' 4 1 Unauthorized copy')).text, /Only an Owner or Editor/);
+assert.match((await command(801, '/edit ' + publication + ' 3 1 Stale edit')).text, /draft changed/);
+sql(`select cfos_apply_publication(${versionArgs}, 'edit', :'publication', 4, 'Revised draft',
+  repeat('🌍', 1400) || ' Updated human copy', 'Carousel');`, item, { actor: editor });
+const firstPage = await command(801, '/drafts ' + publication);
+assert.match(firstPage.text, /page 1\/2/);
+assert.equal(firstPage.reply_markup, undefined);
+assert.ok(firstPage.text.length < 4096);
+assert.match((await command(801, '/edit ' + publication + ' 5 2 Updated human copy')).text, /Draft updated/);
+assert.match((await command(801, '/drafts ' + publication + ' 5 2')).text, /draft changed/);
+const finalPage = await command(801, '/drafts ' + publication + ' 6 2');
+assert.match(finalPage.text, /page 2\/2.*Updated human copy/s);
+assert.match((await click(801, button(finalPage, 'Request review'))).text, /Submitted/);
 assert.match((await click(802, staleApproval)).text, /draft changed/);
 assert.equal((await command(801, '/drafts ' + publication)).reply_markup, undefined);
-const current = await command(802, '/drafts ' + publication);
+const reviewFirstPage = await command(802, '/drafts ' + publication);
+assert.equal(reviewFirstPage.reply_markup, undefined);
+const current = await command(802, '/drafts ' + publication + ' 7 2');
 assert.match(current.text, /Updated human copy/);
-const approve = button(current, 'Approve this version');
+const expired = button(current, 'Approve this version');
+sql("update cfos_private.telegram_review_callbacks set expires_at = now() - interval '1 minute' where id = :'expired';",
+  { expired: expired.slice(7) });
+assert.match((await click(802, expired)).text, /button is unavailable/);
+const approve = button(await command(802, '/drafts ' + publication + ' 7 2'), 'Approve this version');
 assert.match((await click(802, approve)).text, /Exact review version approved/);
 assert.match((await click(802, approve)).text, /button is unavailable/);
 assert.equal(sql("select status from publications where id = :'publication';", item, { actor: owner }), 'approved');
 assert.equal(sql(`select v.body from publication_review_versions v join approvals a
   using (tenant_id, project_id, publication_id, review_revision) where a.publication_id = :'publication'
-  and a.actor_id = :'reviewer' and a.decision = 'approved';`, item, { actor: owner }), 'Updated human copy');
+  and a.actor_id = :'reviewer' and a.decision = 'approved';`, item, { actor: owner }), '🌍'.repeat(1400) + 'Updated human copy');
 assert.equal(sql("select count(*) from publication_review_versions where publication_id = :'publication';", item, { actor: owner }), '2');
 assert.equal(sql('select count(id) from content_jobs;', {}, { actor: otherOwner }), '0');
 assert.equal(sql('select count(*) from publication_review_versions;', {}, { actor: otherOwner }), '0');
 assert.throws(() => sql("update publication_review_versions set body = 'Changed';", {}, { actor: owner }), /permission denied/);
 
-assert.throws(() => sql(`select cfos_apply_publication(${versionArgs}, 'publish', :'publication', 7);`, item,
+ageReceipts();
+assert.throws(() => sql(`select cfos_apply_publication(${versionArgs}, 'publish', :'publication', 8);`, item,
   { actor: editor }), /Action is unavailable/);
-sql(`select cfos_apply_publication(${versionArgs}, 'schedule', :'publication', 7, p_date => '2035-01-01');`, item, { actor: editor });
-assert.match((await command(802, '/plan 2035-01-01')).text, /2035-01-01 · scheduled · Revised draft/);
+sql("update public.projects set editorial_timezone = 'Europe/Moscow' where (tenant_id, id) = (:'tenant', :'project');", item);
+assert.match((await command(801, '/schedule ' + publication + ' 8 2035-02-30')).text, /valid date/);
+assert.match((await command(801, '/schedule ' + publication + ' 7 2035-01-01')).text, /draft changed/);
+assert.match((await command(802, '/schedule ' + publication + ' 8 2035-01-01')).text, /Only an Owner or Editor/);
+assert.match((await command(801, '/schedule ' + publication + ' 8 2035-01-01')).text, /Scheduled.*Europe\/Moscow/);
+assert.match((await command(802, '/plan 2035-01-01')).text, /Europe\/Moscow.*2035-01-01 · scheduled · Revised draft/s);
 assert.match((await command(803, '/plan 2035-01-01')).text, /No scheduled items/);
 
 // The per-connection pilot limit remains in force. Age receipts for later smoke steps.
-sql("update telegram_deliveries set created_at = now() - interval '2 minutes' where bot_id = :'bot';");
+ageReceipts();
 assert.match((await command(803, '/new reels Other tenant topic')).text, /queued/);
 assert.equal(claim(), null);
+const exhaustion = (await command(801, '/new Exhausted leases')).text.split('/status ')[1];
+for (let attempt = 0; attempt < 3; attempt++) {
+  assert.equal(claim().id, exhaustion);
+  sql("update content_jobs set lease_expires_at = now() - interval '1 second' where id = :'exhaustion';", { exhaustion });
+}
+assert.equal(claim(), null);
+assert.match((await command(801, '/status ' + exhaustion)).text, /failed.*Attempts: 3/);
 assert.match((await command(801, '/new Future revoked topic')).text, /queued/);
 sql("delete from memberships where tenant_id = :'tenant' and user_id = :'editor';");
 assert.equal(sql("select count(*) from telegram_connections where actor_user_id = :'editor' and revoked_at is not null;"), '1');
 const afterRemoval = replies.length;
+assert.equal((await incoming(801, { data: submit }, ++update)).status, 200);
+assert.equal(replies.length, afterRemoval);
 assert.equal((await incoming(801, '/drafts', ++update)).status, 200);
 assert.equal(replies.length, afterRemoval);
 assert.equal(await runSampleJob({
@@ -205,6 +239,6 @@ assert.equal(await runSampleJob({
       { project, job: entry.id, lease: entry.lease, sample: JSON.stringify(sample) }, worker);
   },
 }), 'failed');
-assert.equal(sql("select failure from content_jobs where failure is not null;"), 'access_revoked');
+assert.equal(sql("select failure from content_jobs where failure = 'access_revoked';"), 'access_revoked');
 
 console.log('Telegram commands → PostgreSQL queue → sample runner → immutable review → approval passed with two tenants and mock Telegram.');

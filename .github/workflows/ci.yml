@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Require Git-triggered Vercel deployments to be disabled
+        run: node -e "require('node:assert/strict').equal(require('./vercel.json').git.deploymentEnabled, false)"
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck

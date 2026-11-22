@@ -35,6 +35,12 @@ after=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
 [[ $(psql_in cfos_test -Atc "select name from public.tenants") == 'Upgrade fixture' ]]
 psql_in cfos_test -c "delete from public.tenants where name = 'Upgrade fixture'"
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'ready|7|4|0' ]]
+upgrade_state=$({
+  printf '%s\n' 'begin;' 'create table public.content_jobs (fixture integer);'
+  cat supabase/operators/pilot-preflight.sql
+  printf '%s\n' 'rollback;'
+} | psql_in cfos_test -At)
+[[ "$upgrade_state" == 'stop_review_schema|7|4|0' ]]
 psql_in cfos_test < supabase/operators/telegram-worker.sql
 psql_in cfos_test < supabase/operators/telegram-worker.sql
 psql_in cfos_test -c "grant select (id) on public.tenants to cfos_telegram_login"

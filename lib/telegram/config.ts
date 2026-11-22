@@ -34,9 +34,10 @@ export function telegramPairingBotId(env: Env = process.env) {
 
 export function telegramConfig(env: Env = process.env) {
   const mode = appMode(env);
-  const hosted = env.VERCEL === '1' || env.VERCEL_ENV !== undefined;
+  const hosted = env.VERCEL !== undefined || env.VERCEL_ENV !== undefined || env.VERCEL_TARGET_ENV !== undefined;
   // Hosted credentials are usable only by the production ingress.
   if (hosted && (mode !== 'telegram-ingress' || env.VERCEL_ENV !== 'production')) return;
+  if (env.VERCEL_TARGET_ENV !== undefined && env.VERCEL_TARGET_ENV !== 'production') return;
   // A protected editor using a standalone ingress has only the bot ID.
   if (mode !== 'telegram-ingress' && (mode !== 'staging' || env.TELEGRAM_BOT_ID)) return;
   const token = env.TELEGRAM_BOT_TOKEN;

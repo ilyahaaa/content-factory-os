@@ -22,6 +22,11 @@ with expected(name, phase, policy) as (
 )
 select case
     when to_regclass('auth.users') is null then 'stop_review_schema'
+    when to_regclass('public.content_jobs') is not null
+      or to_regclass('public.publication_review_versions') is not null
+      or to_regclass('cfos_private.telegram_command_logins') is not null
+      or to_regclass('cfos_private.content_runner_projects') is not null
+      or to_regclass('cfos_private.telegram_review_callbacks') is not null then 'stop_review_schema'
     when missing_rls <> 0 or unexpected_policy <> 0 then 'stop_review_schema'
     when stage = 0 and telegram = 0 then 'empty'
     when stage = 7 and telegram = 0 then 'stage_only'

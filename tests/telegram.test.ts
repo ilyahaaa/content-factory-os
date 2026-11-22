@@ -69,6 +69,10 @@ test('Vercel permits webhook configuration only on production ingress', () => {
     assert.equal(telegramConfig({ ...ingress, VERCEL_ENV: target }), undefined);
   }
   assert.equal(telegramConfig({ ...ingress, VERCEL: undefined, VERCEL_ENV: 'preview' }), undefined);
+  assert.equal(telegramConfig({ ...ingress, VERCEL_TARGET_ENV: 'production' })?.botId, botId);
+  assert.equal(telegramConfig({ ...ingress, VERCEL_TARGET_ENV: 'pilot-preview' }), undefined);
+  assert.equal(telegramConfig({ ...env, VERCEL: '' }), undefined);
+  assert.equal(telegramConfig({ ...env, VERCEL_TARGET_ENV: 'preview' }), undefined);
 });
 
 test('webhook rejects other methods, incomplete config, wrong origin or path, bad secret and invalid encodings before intake', async () => {

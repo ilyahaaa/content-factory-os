@@ -14,21 +14,37 @@ Hobby позволяет подключить оба проекта к одно�
 2. Откройте **SQL Editor → New query**. Скопируйте и запустите [проверку схемы](../supabase/operators/pilot-preflight.sql). Она только читает метаданные. Для `empty` выполните сначала [миграцию staging](../supabase/migrations/20261121000000_tenant_workflow.sql), затем [миграцию Telegram](../supabase/migrations/20261121010000_telegram_inbox.sql), отдельными запросами. Для `stage_only` в выделенной пилотной базе сначала проверьте резервную копию и историю миграций, затем выполните только миграцию Telegram. При `ready` миграции пропустите. При `stop_review_schema` остановитесь и передайте результат администратору. После подготовки ожидается `ready` и ноль таблиц без RLS.
 3. Откройте **Authentication → Sign In / Providers**. Оставьте вход по email, отключите самостоятельную регистрацию и анонимный вход. В **Authentication → Users → Add user → Create new user** создайте Owner с отдельным паролем. Подтвердите email только для заранее проверенного адреса. Скопируйте UID пользователя. В **SQL Editor → New query** вставьте [настройку Owner](../supabase/operators/pilot-owner.sql), замените `OWNER_UUID` на скопированный UID и нажмите **Run**. Скрипт создаёт организацию **Russia: The Real Cost** и членство Owner. Проект создаётся из интерфейса редактора на шаге 4. [Настройки Auth](https://supabase.com/docs/guides/auth/general-configuration) · [Пользователи Supabase](https://supabase.com/docs/guides/auth/users)
 4. В **SQL Editor → New query** запустите [настройку Telegram worker](../supabase/operators/telegram-worker.sql). Новый `cfos_telegram_login` создаётся с запретом входа и наследует только специализированную роль. SQL проверяет отсутствие доступа к таблицам и ожидаемые права на две функции. Установку пароля выполните по инструкции ниже.
-5. В **Connect → Session pooler** скопируйте параметры подключения на порту **5432**. В **Database Settings → SSL Configuration** скачайте корневой сертификат. В новой выделенной базе можно включить **Enforce SSL on incoming connections** до первого подключения. Эта настройка перезапускает БД, поэтому для действующей базы требуется согласованное окно. Скопируйте URL проекта из **Connect** и publishable key из **Settings → API Keys**. [Supabase Connect](https://supabase.com/docs/guides/database/connecting-to-postgres) · [SSL Enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement)
+5. **Соберите параметры подключения в Supabase.** Все значения берите из одного проекта, который создали на шаге 1.
+
+   - **Параметры базы для Telegram.** Нажмите **Connect** вверху Dashboard. На вкладке **Connection String** выберите **Session pooler**. Если есть кнопка **View parameters**, раскройте её. Сохраните **Host**, **Port**, **Database name** и **User**. Для Session pooler хост оканчивается на `.pooler.supabase.com`, порт — `5432`, база обычно — `postgres`, а имя пользователя в шаблоне — `postgres.<project-ref>`. Скопируйте хост целиком. Часть после точки в имени пользователя — ID вашего проекта. Шаблон из Dashboard пригодится для первого входа администратора в `psql`. Строку для Vercel вы соберёте с отдельным логином и паролем worker после настройки ниже. [Supabase Session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres#shared-pooler-session-mode)
+   - **Сертификат базы.** Откройте **Database Settings → SSL Configuration → Download Certificate**. Сохраните файл и запомните его путь. Он понадобится в команде `psql` в поле `sslrootcert`. Для Vercel переменная `TELEGRAM_DATABASE_CA_PEM` принимает содержимое сертификата, включая строки `BEGIN CERTIFICATE` и `END CERTIFICATE`, если Node не доверяет цепочке pooler по умолчанию. Переключатель **Enforce SSL on incoming connections** можно включить сразу в новой пустой базе. Для действующей базы согласуйте время, поскольку изменение настройки перезапускает БД. [Supabase SSL Enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement)
+   - **URL и ключ для редактора.** В **Connect** найдите **Project URL** в параметрах для API или клиентской библиотеки. Он имеет вид `https://<project-ref>.supabase.co`. Сохраните его для `CFOS_SUPABASE_URL` в проекте Vercel **editor**. Затем откройте **Settings → API Keys**, скопируйте ключ **Publishable** с префиксом `sb_publishable_` и сохраните его для `CFOS_SUPABASE_PUBLISHABLE_KEY` в том же проекте. [Ключи Supabase API](https://supabase.com/docs/guides/getting-started/api-keys)
 
 <details>
 <summary>Установить пароль worker и проверить Session pooler</summary>
 
-Откройте доверенный терминал с `psql`. Используйте **Session pooler**, имя администратора `postgres.<project-ref>` и скачанный сертификат. Введите пароль только в интерактивном запросе.
+1. В доверенном терминале запустите команду ниже. Замените значения в угловых скобках на хост из **Session pooler**, ID проекта и полный путь к скачанному файлу. Если в пути есть пробелы, заключите сам путь в одинарные кавычки внутри команды. Когда `psql` запросит пароль, введите пароль администратора базы.
 
-```text
-psql "host=<pooler-host> port=5432 dbname=postgres user=postgres.<project-ref> sslmode=verify-full sslrootcert=<path-to-ca>" -W
-\password cfos_telegram_login
-ALTER ROLE cfos_telegram_login LOGIN;
-\q
-```
+   ```bash
+   psql "host=<pooler-host> port=5432 dbname=postgres user=postgres.<project-ref> sslmode=verify-full sslrootcert='<path-to-ca>'" -W
+   ```
 
-Подключитесь так же как `cfos_telegram_login.<project-ref>`, но введите пароль worker. Команда `\conninfo` должна показать SSL. `SELECT count(*) FROM public.incoming_ideas;` должна вернуть отказ в правах. Сохраните DSN только для Vercel ingress. В DSN замените пользователя на worker, URL-кодируйте его пароль, сохраните хост и порт **5432**. Параметры DSN, включая `sslmode`, в env не добавляйте. Приложение само требует TLS с проверкой сертификата и имени хоста. [Supabase psql](https://supabase.com/docs/guides/database/psql) · [Имена ролей в Session pooler](https://supabase.com/kb/troubleshooting/tenant-or-user-not-found)
+2. Когда появится приглашение `psql`, выполните команды по очереди. После `\password` дважды введите новый пароль worker и сохраните его в менеджере паролей. Следующая команда разрешит вход для этого логина. Последняя команда закроет `psql`.
+
+   ```text
+   \password cfos_telegram_login
+   ALTER ROLE cfos_telegram_login LOGIN;
+   \q
+   ```
+
+3. Повторите команду подключения из пункта 1, заменив `user=postgres.<project-ref>` на `user=cfos_telegram_login.<project-ref>`. Теперь при запросе введите пароль worker. Внутри `psql` выполните `\conninfo`, чтобы проверить SSL. Запрос `SELECT count(*) FROM public.incoming_ideas;` должен вернуть отказ в правах. Это ожидаемый результат для ограниченного логина. Выйдите командой `\q`.
+4. Соберите строку для `TELEGRAM_DATABASE_URL` в проекте Vercel **ingress**. Подставьте пароль worker. Если в нём есть специальные символы, закодируйте их для URL. Например, `@` замените на `%40`. В Vercel отметьте переменную как **Sensitive**. Приложение само проверяет сертификат и имя хоста, поэтому параметры после `?` в строку не добавляйте.
+
+   ```text
+   postgresql://cfos_telegram_login.<project-ref>:<encoded-worker-password>@<pooler-host>:5432/postgres
+   ```
+
+[Подключение через psql](https://supabase.com/docs/guides/database/psql) · [Имена ролей в Session pooler](https://supabase.com/kb/troubleshooting/tenant-or-user-not-found)
 
 </details>
 

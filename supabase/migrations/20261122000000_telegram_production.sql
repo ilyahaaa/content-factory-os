@@ -107,6 +107,7 @@ create table public.content_jobs (
   attempt integer not null default 0 check (attempt between 0 and 3),
   lease uuid,
   lease_expires_at timestamptz,
+  retry_at timestamptz,
   result jsonb,
   failure text check (failure in ('invalid_sample', 'lease_expired', 'access_revoked', 'idea_dismissed')),
   publication_id uuid,
@@ -118,6 +119,8 @@ create table public.content_jobs (
   foreign key (tenant_id, project_id, idea_id) references public.incoming_ideas on delete restrict,
   foreign key (tenant_id, project_id, publication_id) references public.publications on delete restrict,
   check ((status = 'running') = (lease is not null and lease_expires_at is not null)),
+  check ((status = 'running' and attempt < 3) = (retry_at is not null)),
+  check (retry_at is null or retry_at > lease_expires_at),
   check ((status = 'completed') = (publication_id is not null and result is not null)),
   check ((status = 'failed') = (failure is not null)),
   check ((status in ('completed', 'failed')) = (finished_at is not null))
@@ -369,7 +372,9 @@ begin
     select * into job from public.content_jobs
       where (tenant_id, project_id, id) = (link.tenant_id, link.project_id, target);
     if not found then return jsonb_build_object('text', 'Job unavailable. Use the ID from your /new reply.'); end if;
-    message := 'Job ' || job.status || '. Attempts: ' || job.attempt::text || '.'
+    message := 'Job ' || case
+      when job.retry_at is not null and job.lease_expires_at <= statement_timestamp() then 'awaiting retry'
+      else job.status end || '. Attempts: ' || job.attempt::text || '.'
       || case job.failure
         when 'invalid_sample' then ' Sample validation failed.'
         when 'lease_expired' then ' The runner did not finish in time.'
@@ -722,17 +727,21 @@ begin
       order by j.created_at, j.id limit 1 for update of j skip locked
   )
   update public.content_jobs j set status = 'failed', failure = 'lease_expired', lease = null,
-    lease_expires_at = null, finished_at = claimed_at from exhausted e
+    lease_expires_at = null, retry_at = null, finished_at = claimed_at from exhausted e
     where (j.tenant_id, j.project_id, j.id) = (e.tenant_id, e.project_id, e.id);
 
   select j.* into job from public.content_jobs j
     join cfos_private.content_runner_projects a using (tenant_id, project_id)
     where a.login = session_user and (j.status = 'queued'
-      or (j.status = 'running' and j.attempt < 3 and j.lease_expires_at <= claimed_at))
+      or (j.status = 'running' and j.retry_at <= claimed_at))
     order by j.created_at, j.id limit 1 for update of j skip locked;
   if not found then return null; end if;
   update public.content_jobs set status = 'running', attempt = attempt + 1, lease = gen_random_uuid(),
-    lease_expires_at = claimed_at + interval '2 minutes'
+    lease_expires_at = claimed_at + interval '2 minutes',
+    retry_at = case attempt
+      when 0 then claimed_at + interval '2 minutes 15 seconds'
+      when 1 then claimed_at + interval '2 minutes 30 seconds'
+    end
     where (tenant_id, project_id, id) = (job.tenant_id, job.project_id, job.id) returning * into job;
   select body into idea from public.incoming_ideas
     where (tenant_id, project_id, id) = (job.tenant_id, job.project_id, job.idea_id);
@@ -799,7 +808,7 @@ begin
 
   update public.content_jobs set status = case when failure_code is null then 'completed' else 'failed' end,
     failure = failure_code, result = case when failure_code is null then p_result end,
-    publication_id = publication, lease = null, lease_expires_at = null, finished_at = clock_timestamp()
+    publication_id = publication, lease = null, lease_expires_at = null, retry_at = null, finished_at = clock_timestamp()
     where (tenant_id, project_id, id) = (job.tenant_id, job.project_id, job.id) returning status into job.status;
   return job.status;
 end;

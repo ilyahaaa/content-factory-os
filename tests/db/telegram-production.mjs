@@ -129,7 +129,12 @@ const claim = () => JSON.parse(sql("select coalesce(cfos_content_claim(), 'null'
 const lease = claim();
 assert.equal(lease.id, job);
 assert.equal(claim(), null);
+assert.equal(sql("select extract(epoch from retry_at - lease_expires_at) from content_jobs where id = :'job';",
+  { job }), '15.000000');
 sql("update content_jobs set lease_expires_at = now() - interval '1 second' where id = :'job';", { job });
+assert.equal(claim(), null);
+assert.match((await command(801, '/status ' + job)).text, /awaiting retry/);
+sql("update content_jobs set retry_at = now() - interval '100 milliseconds' where id = :'job';", { job });
 let currentLease;
 const result = await runSampleJob({
   async claim() { currentLease = claim(); return currentLease; },
@@ -220,7 +225,11 @@ assert.equal(claim(), null);
 const exhaustion = (await command(801, '/new Exhausted leases')).text.split('/status ')[1];
 for (let attempt = 0; attempt < 3; attempt++) {
   assert.equal(claim().id, exhaustion);
-  sql("update content_jobs set lease_expires_at = now() - interval '1 second' where id = :'exhaustion';", { exhaustion });
+  assert.equal(sql("select coalesce(extract(epoch from retry_at - lease_expires_at)::text, 'terminal') from content_jobs where id = :'exhaustion';",
+    { exhaustion }), ['15.000000', '30.000000', 'terminal'][attempt]);
+  sql(`update content_jobs set lease_expires_at = now() - interval '1 second',
+    retry_at = case when retry_at is not null then now() - interval '100 milliseconds' end
+    where id = :'exhaustion';`, { exhaustion });
 }
 assert.equal(claim(), null);
 assert.match((await command(801, '/status ' + exhaustion)).text, /failed.*Attempts: 3/);

@@ -24,7 +24,36 @@ apply_migrations() {
   for migration in "${migrations[@]}"; do psql_in "$1" < "$migration"; done
 }
 psql_in cfos_test < tests/db/auth-stub.sql
-apply_migrations cfos_test
+[[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'empty|0|0|0' ]]
+psql_in cfos_test < "${migrations[0]}"
+[[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'stage_only|7|0|0' ]]
+psql_in cfos_test -c "insert into public.tenants (name) values ('Upgrade fixture')"
+before=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
+for migration in "${migrations[@]:1}"; do psql_in cfos_test < "$migration"; done
+after=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
+[[ "$before" == "$after" ]]
+[[ $(psql_in cfos_test -Atc "select name from public.tenants") == 'Upgrade fixture' ]]
+psql_in cfos_test -c "delete from public.tenants where name = 'Upgrade fixture'"
+[[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'ready|7|4|0' ]]
+psql_in cfos_test < supabase/operators/telegram-worker.sql
+psql_in cfos_test < supabase/operators/telegram-worker.sql
+psql_in cfos_test -c "grant select (id) on public.tenants to cfos_telegram_login"
+if role_check=$(psql_in cfos_test < supabase/operators/telegram-worker.sql 2>&1); then
+  echo 'Worker preflight failed to detect an unsafe column grant.'
+  exit 1
+fi
+[[ "$role_check" == *'privileges differ from the restricted worker grants'* ]]
+psql_in cfos_test -c "revoke select (id) on public.tenants from cfos_telegram_login"
+
+psql_in cfos_test -c "insert into auth.users values ('10000000-0000-0000-0000-000000000011', now())"
+sed 's/OWNER_UUID/10000000-0000-0000-0000-000000000011/' supabase/operators/pilot-owner.sql | psql_in cfos_test
+sed 's/OWNER_UUID/10000000-0000-0000-0000-000000000011/' supabase/operators/pilot-owner.sql | psql_in cfos_test
+[[ $(psql_in cfos_test -Atc "select count(*) from public.memberships where role = 'owner'") == 1 ]]
+# The standard RLS fixtures expect an empty database.
+psql_in cfos_test -c "delete from public.memberships where user_id = '10000000-0000-0000-0000-000000000011'"
+psql_in cfos_test -c "delete from public.tenants where name = 'Russia: The Real Cost'"
+psql_in cfos_test -c "delete from auth.users where id = '10000000-0000-0000-0000-000000000011'"
+echo 'Additive Telegram migration preserved all existing RLS policies, ACLs and fixture data.'
 psql_in cfos_test < tests/db/rls.sql
 psql_in cfos_test < tests/db/telegram.sql
 

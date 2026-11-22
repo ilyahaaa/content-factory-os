@@ -1,0 +1,80 @@
+# Приватный пилот Russia: The Real Cost
+
+План на 30 дней с бюджетом $0. Подходит для личного некоммерческого использования, разрешённого условиями Hobby. До одобрения размещения можно выполнить тесты без аккаунтов и оставить Telegram отключённым. Если бесплатные условия или лимиты не подходят, остановитесь на ручном переносе идей в черновики. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Supabase Free](https://supabase.com/pricing)
+
+## Защита редактора и webhook
+
+Используйте **один проект Supabase** и **два проекта Vercel Hobby** из одного приватного репозитория. Режим `staging` обслуживает редактор за Vercel Authentication **All Deployments**, входом Supabase и RLS. Режим `telegram-ingress` обслуживает endpoint `/api/telegram/webhook`. Dashboard, демо и вход в Supabase на этом домене отвечают `404`. Telegram должен видеть только endpoint на стабильном HTTPS-домене. Полностью закрытая от интернета установка возможна с mock-транспортом или ручным переносом идей. [Vercel Deployment Protection](https://vercel.com/docs/deployment-protection) · [Telegram setWebhook](https://core.telegram.org/bots/api#setwebhook)
+
+Hobby позволяет подключить оба проекта к одному репозиторию личного GitHub-аккаунта. Для редактора может понадобиться второй Vercel-аккаунт ревьюера. Hobby поддерживает одного внешнего пользователя с одобренным доступом. [Лимиты Vercel](https://vercel.com/docs/limits) · [Доступ внешних пользователей](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
+
+## 1. Supabase Dashboard
+
+1. Выберите **New project** в организации на тарифе **Free**. Создайте выделенный проект пилота. Сохраните пароль администратора БД в менеджере паролей. Не передавайте его приложению.
+2. Откройте **SQL Editor → New query**. Скопируйте и запустите [проверку схемы](../supabase/operators/pilot-preflight.sql). Она только читает метаданные. Для `empty` выполните сначала [миграцию staging](../supabase/migrations/20261121000000_tenant_workflow.sql), затем [миграцию Telegram](../supabase/migrations/20261121010000_telegram_inbox.sql), отдельными запросами. Для `stage_only` в выделенной пилотной базе сначала проверьте резервную копию и историю миграций, затем выполните только миграцию Telegram. При `ready` миграции пропустите. При `stop_review_schema` остановитесь и передайте результат администратору. После подготовки ожидается `ready` и ноль таблиц без RLS.
+3. Откройте **Authentication → Sign In / Providers**. Оставьте вход по email, отключите самостоятельную регистрацию и анонимный вход. В **Authentication → Users → Add user → Create new user** создайте Owner с отдельным паролем. Подтвердите email только для заранее проверенного адреса. Скопируйте UID пользователя. В **SQL Editor → New query** вставьте [настройку Owner](../supabase/operators/pilot-owner.sql), замените `OWNER_UUID` на скопированный UID и нажмите **Run**. Скрипт создаёт организацию **Russia: The Real Cost** и членство Owner. Проект создаётся из интерфейса редактора на шаге 4. [Настройки Auth](https://supabase.com/docs/guides/auth/general-configuration) · [Пользователи Supabase](https://supabase.com/docs/guides/auth/users)
+4. В **SQL Editor → New query** запустите [настройку Telegram worker](../supabase/operators/telegram-worker.sql). Новый `cfos_telegram_login` создаётся с запретом входа и наследует только специализированную роль. SQL проверяет отсутствие доступа к таблицам и ожидаемые права на две функции. Установку пароля выполните по инструкции ниже.
+5. В **Connect → Session pooler** скопируйте параметры подключения на порту **5432**. В **Database Settings → SSL Configuration** скачайте корневой сертификат. В новой выделенной базе можно включить **Enforce SSL on incoming connections** до первого подключения. Эта настройка перезапускает БД, поэтому для действующей базы требуется согласованное окно. Скопируйте URL проекта из **Connect** и publishable key из **Settings → API Keys**. [Supabase Connect](https://supabase.com/docs/guides/database/connecting-to-postgres) · [SSL Enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement)
+
+<details>
+<summary>Установить пароль worker и проверить Session pooler</summary>
+
+Откройте доверенный терминал с `psql`. Используйте **Session pooler**, имя администратора `postgres.<project-ref>` и скачанный сертификат. Введите пароль только в интерактивном запросе.
+
+```text
+psql "host=<pooler-host> port=5432 dbname=postgres user=postgres.<project-ref> sslmode=verify-full sslrootcert=<path-to-ca>" -W
+\password cfos_telegram_login
+ALTER ROLE cfos_telegram_login LOGIN;
+\q
+```
+
+Подключитесь так же как `cfos_telegram_login.<project-ref>`, но введите пароль worker. Команда `\conninfo` должна показать SSL. `SELECT count(*) FROM public.incoming_ideas;` должна вернуть отказ в правах. Сохраните DSN только для Vercel ingress. В DSN замените пользователя на worker, URL-кодируйте его пароль, сохраните хост и порт **5432**. Параметры DSN, включая `sslmode`, в env не добавляйте. Приложение само требует TLS с проверкой сертификата и имени хоста. [Supabase psql](https://supabase.com/docs/guides/database/psql) · [Имена ролей в Session pooler](https://supabase.com/kb/troubleshooting/tenant-or-user-not-found)
+
+</details>
+
+Если база уже ведёт историю Supabase CLI, используйте её обычный способ применения миграций. Ручной запуск из SQL Editor сам по себе не ведёт этот журнал. Не запускайте rollback на рабочей базе для исправления частичного состояния. [Резервное копирование и восстановление](setup.md)
+
+## 2. BotFather и идентификация отправителя
+
+1. В официальном **@BotFather** выполните `/newbot`. Сохраните токен в менеджере паролей. Числа до первого двоеточия — публичный ID бота для таблицы ниже. [BotFather](https://core.telegram.org/bots/features#botfather)
+2. В доверенной папке с репозиторием заполните игнорируемый `.env.local` по части «Оператор» из таблицы ниже. Попросите заранее проверенного человека прислать в личный чат с ботом свежую случайную фразу из 32 шестнадцатеричных символов, переданную ему приватно. То же значение запишите как `TELEGRAM_PAIRING_PROOF`. Случайное значение можно создать командой `node -p "require('node:crypto').randomBytes(16).toString('hex')"`.
+3. До регистрации webhook выполните `node --env-file=.env.local scripts/telegram-operator.mjs identify`. Скрипт использует официальный `getUpdates` и выводит только `botId`, `userId` и `chatId` для одного совпадения. Сверьте ID бота, сохраните пару ID для шага 4 и удалите использованную фразу из локального env. [Telegram getUpdates](https://core.telegram.org/bots/api#getupdates)
+
+## 3. Vercel Dashboard после одобрения размещения
+
+1. В личном Hobby Dashboard выберите **Settings → Deployment Protection** и установите для новых проектов **Vercel Authentication → All Deployments**. Затем **Add New → Project → Import** для репозитория `ilyahaaa/content-factory-os`. Первый проект назовите, например, `cfos-pilot-editor`, второй — `cfos-pilot-ingress`. Оставьте пресет **Next.js** и корень репозитория. В **Settings → Build and Deployment → Node.js Version** ожидается **24.x**. Версия также задана в репозитории. [Защита всех развёртываний](https://vercel.com/changelog/protect-production-deployments-for-free-on-every-plan) · [Node.js на Vercel](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
+2. В каждом проекте откройте **Settings → Environment Variables**. Добавьте только значения из его столбца таблицы для среды **Production**, а секреты отметьте как **Sensitive**. В **Settings → Domains** возьмите стабильный адрес проекта `*.vercel.app`. Если точный адрес появился только после первой сборки, исправьте env и повторите сборку, пока оба проекта ещё защищены. После изменения env запустите развёртывание вручную из **Deployments**. Автоматические деплои от Git отключены в `vercel.json`. [Vercel Environment Variables](https://vercel.com/docs/environment-variables) · [Ручное развёртывание](https://vercel.com/docs/deployments)
+3. У редактора сохраните **All Deployments**. Проверьте в приватном окне, что его стабильный домен сначала требует вход Vercel. Для ingress сначала проверьте, что указан `CFOS_MODE=telegram-ingress` и что вход и демо возвращают `404` при доступе владельца. После отдельного одобрения доступности webhook переведите **только ingress** на **Standard Protection**. Теперь должен быть доступен его стабильный production-домен, а preview и уникальные deployment URL остаются защищёнными. Не добавляйте Vercel bypass token в адрес Telegram. [Область Deployment Protection](https://vercel.com/docs/deployment-protection)
+4. В Supabase откройте **Authentication → URL Configuration → Site URL** и укажите origin редактора. Используйте этот один домен для входа. TLS, `Secure`, `HttpOnly`, `SameSite=Lax` и путь `/stage` входят в конфигурацию сессионной cookie. Регистрационные и invite callback-маршруты для пилота не требуются.
+
+### Переменные окружения
+
+| Переменная | Где взять значение | Куда вставить |
+| --- | --- | --- |
+| `CFOS_MODE` | `staging` для редактора, `telegram-ingress` для webhook | Vercel → оба проекта, каждому своё значение |
+| `CFOS_STAGE_ORIGIN` | Стабильный HTTPS-адрес редактора из **Domains**, без `/stage` | Vercel → редактор |
+| `CFOS_SUPABASE_URL` | Supabase → **Connect**, HTTPS Project URL | Vercel → редактор |
+| `CFOS_SUPABASE_PUBLISHABLE_KEY` | Supabase → **Settings → API Keys**, ключ `sb_publishable_` | Vercel → редактор |
+| `TELEGRAM_BOT_ID` | Цифры токена до двоеточия или `botId` из `identify` | Vercel → редактор |
+| `TELEGRAM_BOT_TOKEN` | BotFather, полный токен | Vercel → ingress **Sensitive**, у оператора в `.env.local` |
+| `TELEGRAM_WEBHOOK_SECRET` | Свежие 32 случайных байта в hex, команда `node -p "require('node:crypto').randomBytes(32).toString('hex')"` | Vercel → ingress **Sensitive**, то же значение у оператора в `.env.local` |
+| `TELEGRAM_WEBHOOK_URL` | Стабильный HTTPS-домен ingress + `/api/telegram/webhook`, без параметров и завершающего слеша | Vercel → ingress, оператор в `.env.local` |
+| `TELEGRAM_DATABASE_URL` | Supabase **Connect → Session pooler**, DSN с пользователем и паролем worker | Vercel → ingress **Sensitive** |
+| `TELEGRAM_DATABASE_CA_PEM` | Корневой сертификат из **Database Settings → SSL Configuration**, включая строки PEM | Vercel → ingress, полный многострочный PEM. Можно оставить пустым, если цепочке pooler доверяет Node |
+| `TELEGRAM_PAIRING_PROOF` | Одноразовая случайная фраза из шага 2 | Только оператор в `.env.local`, удалить после идентификации |
+
+Секреты не вводите в GitHub, параметры URL или чат команды. Префикс `NEXT_PUBLIC_` не нужен. Пароль администратора БД и Supabase service-role key в приложение не добавляются. [Шаблон переменных](../.env.example)
+
+## 4. Создать проект, включить webhook и проверить пилот
+
+1. Откройте приватный адрес редактора, войдите сначала в Vercel, затем как Owner в Supabase. Выберите организацию **Russia: The Real Cost → Open organization**, заполните название проекта **Russia: The Real Cost**, аудиторию и голос бренда, нажмите **Create project**.
+2. В Idea Inbox откройте **Manage Telegram links**, внесите проверенные `userId` и `chatId`, нажмите **Generate pairing code**. Поделитесь командой `/start <код>` только с этим отправителем. Она действительна 15 минут и привязана к боту, чату и проекту. Сначала активируйте webhook, затем попросите отправить команду в личный чат.
+3. Выполните `node --env-file=.env.local scripts/telegram-operator.mjs activate`. Скрипт проверит, что старый webhook не указывает на другой URL, проверит ответы ingress `403` без секрета и `400` с секретом для пустого обновления, затем выполнит `setWebhook` и сверит `getWebhookInfo`. Секрет передаётся в JSON Telegram и в заголовке проверочного запроса. Скрипт не печатает токены и адреса старых webhook. Команда `status` показывает совпадение URL, очередь и наличие ошибки. Команда `pause` отключает только ожидаемый URL и сохраняет очередь. [Telegram Bot API](https://core.telegram.org/bots/api#getwebhookinfo)
+4. Дождитесь **Paired**, затем отправьте одно синтетическое текстовое сообщение. Проверьте один ответ **Idea received.**, одну запись Inbox, **Convert to draft → Request review → Approve copy**. Пользователь без членства не должен видеть данные. Повтор одного `update_id` и попытку маршрутизации в другой tenant проверяет mock-тест. Повторно набранное сообщение в Telegram считается новой идеей.
+5. Если в `status` растёт очередь или есть ошибка, проверьте стабильный домен, настройки защиты и worker DSN с TLS. Проверка `activate` подтверждает только доступность HTTP и соответствие секрета. Первое сообщение проверяет подключение к БД и исходящий `sendMessage`. Если выбранная среда не укладывается в $0, выполните `pause` и перенесите идеи вручную.
+
+### Что проверено и что зависит от аккаунтов
+
+Код использует Node 24. Функция Telegram запрашивает максимум 30 секунд и принимает до 64 КиБ. Лимиты Vercel Hobby с Fluid Compute составляют до 300 секунд на вызов и 4,5 МБ на HTTP-запрос. Pool имеет одно подключение на экземпляр функции, короткий idle timeout и отдельный SQL-лимит worker. При включении используйте один регион рядом с Supabase и `max_connections=1` в Telegram. Hobby не гарантирует отсутствие исчерпания квот или приостановок Supabase Free. Следите за **Usage** обоих сервисов. [Лимиты функций Vercel](https://vercel.com/docs/functions/limitations) · [Подключения Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits)
+
+Без аккаунтов можно воспроизвести `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, `npm run test:modes`, `npm run test:db` и `bash scripts/test-telegram-tls.sh`. Сквозной тест использует mock Telegram и реальную временную PostgreSQL. TLS-тест использует локальный тестовый сертификат и выделенный логин. Фактический доступ к Vercel, Supabase Session pooler и живому боту проверяется после настройки в Dashboard.

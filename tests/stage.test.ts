@@ -29,7 +29,7 @@ test('provider configuration accepts HTTPS or loopback and rejects privileged AP
     CFOS_MODE: 'staging', CFOS_SUPABASE_URL: 'https://auth.example.test',
     CFOS_STAGE_ORIGIN: 'https://workspace.example.test', CFOS_SUPABASE_PUBLISHABLE_KEY: key,
   };
-  assert.deepEqual(stageConfig(env), { url: 'https://auth.example.test', key, secureCookies: true });
+  assert.deepEqual(stageConfig(env), { url: 'https://auth.example.test', origin: 'https://workspace.example.test', key, secureCookies: true });
   assert.equal(stageConfig({ ...env, CFOS_MODE: 'demo' }), undefined);
   assert.equal(stageConfig({ ...env, CFOS_SUPABASE_URL: 'http://auth.example.test' }), undefined);
   assert.equal(stageConfig({ ...env, CFOS_SUPABASE_URL: 'https://auth.example.test/rest/v1' }), undefined);

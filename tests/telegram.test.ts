@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { telegramConfig } from '../lib/telegram/config.ts';
+import { telegramConfig, telegramPairingBotId } from '../lib/telegram/config.ts';
 import { handleTelegramWebhook, telegramTransport } from '../lib/telegram/webhook.ts';
 
 const webhook = 'https://pilot.example.test/api/telegram/webhook';
@@ -41,6 +41,13 @@ const denied = {
 
 test('configuration is fail-closed with explicit staging, HTTPS and a least-privilege login', () => {
   assert.equal(telegramConfig(env)?.botId, botId);
+  assert.equal(telegramConfig({ ...env, CFOS_MODE: 'telegram-ingress' })?.botId, botId);
+  assert.equal(telegramConfig({ ...env, TELEGRAM_BOT_ID: '314' }), undefined);
+  assert.equal(telegramPairingBotId({ CFOS_MODE: 'staging', TELEGRAM_BOT_ID: '314' }), botId);
+  assert.equal(telegramPairingBotId({ CFOS_MODE: 'staging', TELEGRAM_BOT_ID: '9007199254740992' }), undefined);
+  assert.equal(telegramPairingBotId({ ...env, CFOS_MODE: 'telegram-ingress' }), undefined);
+  assert.equal(telegramPairingBotId(env), botId);
+  assert.equal(telegramConfig({ ...env, TELEGRAM_DATABASE_CA_PEM: 'not a certificate' }), undefined);
   assert.equal(telegramConfig({ ...env, CFOS_MODE: 'demo' }), undefined);
   assert.equal(telegramConfig({ ...env, TELEGRAM_WEBHOOK_URL: webhook.replace('https:', 'http:') }), undefined);
   assert.equal(telegramConfig({ ...env, TELEGRAM_WEBHOOK_URL: webhook + '?token=wrong' }), undefined);

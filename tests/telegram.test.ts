@@ -57,6 +57,20 @@ test('configuration is fail-closed with explicit staging, HTTPS and a least-priv
   assert.equal(telegramConfig({ ...env, TELEGRAM_DATABASE_URL: env.TELEGRAM_DATABASE_URL + '?sslmode=disable' }), undefined);
 });
 
+test('Vercel permits webhook configuration only on production ingress', () => {
+  const hosted = { ...env, VERCEL: '1', VERCEL_ENV: 'production' };
+  assert.equal(telegramConfig(hosted), undefined);
+  assert.equal(telegramPairingBotId(hosted), undefined);
+  assert.equal(telegramPairingBotId({ ...hosted, TELEGRAM_BOT_ID: '314' }), botId);
+
+  const ingress = { ...hosted, CFOS_MODE: 'telegram-ingress' };
+  assert.equal(telegramConfig(ingress)?.botId, botId);
+  for (const target of ['preview', 'development', '', undefined]) {
+    assert.equal(telegramConfig({ ...ingress, VERCEL_ENV: target }), undefined);
+  }
+  assert.equal(telegramConfig({ ...ingress, VERCEL: undefined, VERCEL_ENV: 'preview' }), undefined);
+});
+
 test('webhook rejects other methods, incomplete config, wrong origin or path, bad secret and invalid encodings before intake', async () => {
   assert.equal((await handleTelegramWebhook(new Request(webhook), config, denied)).status, 405);
   assert.equal((await handleTelegramWebhook(request(fixture()), undefined, denied)).status, 503);

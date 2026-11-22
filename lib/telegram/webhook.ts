@@ -6,12 +6,15 @@ const maxText = 4000;
 const mediaKeys = ['animation', 'audio', 'contact', 'dice', 'document', 'game', 'location',
   'paid_media', 'photo', 'poll', 'sticker', 'story', 'venue', 'video', 'video_note', 'voice'];
 
-type Kind = 'pair' | 'text' | 'media' | 'too_long';
+type InboxKind = 'pair' | 'text' | 'media' | 'too_long';
+type Kind = InboxKind | 'command';
 type Update = {
   updateId: number; userId: number; chatId: number; messageId: number; messageAt: string;
-  kind: Kind; text: string | null;
+  kind: Kind; text: string | null; callbackId?: string;
 };
-export type Claim = { lease: string; kind: Kind } | { wait: true } | null;
+type Button = { text: string; data: string };
+export type Claim = { lease: string; kind: InboxKind } | { lease: string; kind: 'command'; reply: { text: string; buttons?: Button[] } }
+  | { wait: true } | null;
 export type Outcome = { status: 'sent' | 'retry' | 'failed' | 'uncertain'; delay?: number };
 type WebhookStore = {
   receive(botId: number, update: Update): Promise<Claim>;
@@ -19,11 +22,11 @@ type WebhookStore = {
 };
 type Dependencies = {
   store: WebhookStore;
-  send(chatId: number, message: string): Promise<Outcome>;
+  send(chatId: number, message: string, buttons?: Button[], callbackId?: string): Promise<Outcome>;
   now?: () => number;
 };
 
-const replies: Record<Kind, string> = {
+const replies: Record<InboxKind, string> = {
   pair: 'Your Telegram link is confirmed.',
   text: 'Idea received.',
   media: 'Send a plain text message to submit an idea. This attachment was ignored.',
@@ -45,18 +48,25 @@ function integer(value: unknown, min: number): value is number {
 function parseUpdate(raw: unknown, now: number): Update | 'ignore' | undefined {
   const update = record(raw);
   if (!update || !integer(update.update_id, 0)) return;
-  if (!Object.hasOwn(update, 'message')) return 'ignore';
-  const message = record(update.message);
+  const callback = record(update.callback_query);
+  if (!Object.hasOwn(update, 'message') && !callback) return 'ignore';
+  const message = record(callback ? callback.message : update.message);
   const chat = record(message?.chat);
+  if (callback && (!message || message.date === 0)) return 'ignore';
   if (!message || !chat || !integer(message.message_id, 1) || !integer(message.date, 1) || typeof chat.type !== 'string') return;
   if (chat.type !== 'private') return 'ignore';
-  const from = record(message.from);
+  const from = record(callback ? callback.from : message.from);
   if (!from || typeof from.is_bot !== 'boolean' || !integer(from.id, 1) || !integer(chat.id, 1)) return;
   const sentAt = message.date * 1000;
   if (from.is_bot || sentAt < now - 86_400_000 || sentAt > now + 300_000) return 'ignore';
 
   const common = { updateId: update.update_id, chatId: chat.id, userId: from.id, messageId: message.message_id,
     messageAt: new Date(sentAt).toISOString() };
+  if (callback) {
+    if (typeof callback.id !== 'string' || !/^[\w-]{1,128}$/.test(callback.id) ||
+      typeof callback.data !== 'string' || !/^review:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(callback.data)) return 'ignore';
+    return { ...common, kind: 'command', text: 'callback ' + callback.data.slice(7), callbackId: callback.id };
+  }
   if (mediaKeys.some(key => Object.hasOwn(message, key))) return { ...common, kind: 'media', text: null };
   if (message.text === undefined) return 'ignore';
   if (typeof message.text !== 'string' || message.text.includes('\0')) return;
@@ -64,7 +74,11 @@ function parseUpdate(raw: unknown, now: number): Update | 'ignore' | undefined {
   if (!text) return 'ignore';
   if (text.startsWith('/')) {
     const pair = /^\/start ([a-f0-9]{32})$/.exec(text);
-    return pair ? { ...common, kind: 'pair', text: pair[1] } : 'ignore';
+    if (pair) return { ...common, kind: 'pair', text: pair[1] };
+    const command = /^(\/(?:new|drafts|plan|status))(?:\s+([\s\S]*))?$/.exec(text);
+    if (!command) return 'ignore';
+    if ([...text].length > 2100) return { ...common, kind: 'command', text: command[1] };
+    return { ...common, kind: 'command', text: command[2] ? command[1] + ' ' + command[2].trim() : command[1] };
   }
   return [...text].length > maxText ? { ...common, kind: 'too_long', text: null } : { ...common, kind: 'text', text };
 }
@@ -135,7 +149,11 @@ export async function handleTelegramWebhook(request: Request, config: { webhook:
     const claim = await dependencies.store.receive(config.botId, update);
     if (!claim) return response(200);
     if ('wait' in claim) return response(503);
-    const outcome = await dependencies.send(update.chatId, replies[claim.kind]).catch(() => ({ status: 'uncertain' } as const));
+    const reply = claim.kind === 'command'
+      ? { text: claim.reply.text, buttons: claim.reply.buttons ?? [] }
+      : { text: replies[claim.kind] };
+    const outcome = await dependencies.send(update.chatId, reply.text, reply.buttons, update.callbackId)
+      .catch(() => ({ status: 'uncertain' } as const));
     const recorded = await dependencies.store.finish(config.botId, update.updateId, claim.lease, outcome);
     if (!recorded || recorded === 'retry') return response(503);
     return response(200);
@@ -145,14 +163,21 @@ export async function handleTelegramWebhook(request: Request, config: { webhook:
 }
 
 export function telegramTransport(token: string, fetcher: typeof fetch = fetch) {
-  return async (chatId: number, text: string): Promise<Outcome> => {
+  return async (chatId: number, text: string, buttons?: Button[], callbackId?: string): Promise<Outcome> => {
+    const method = callbackId ? 'answerCallbackQuery' : 'sendMessage';
+    const body = callbackId
+      ? { callback_query_id: callbackId, text, show_alert: true }
+      : { chat_id: chatId, text, link_preview_options: buttons ? { is_disabled: true } : undefined, reply_markup: buttons?.length ? {
+        inline_keyboard: buttons.map(button => [{ text: button.text, callback_data: button.data }]),
+      } : undefined };
     try {
-      const result = await fetcher(`https://api.telegram.org/bot${token}/sendMessage`, {
+      const result = await fetcher(`https://api.telegram.org/bot${token}/${method}`, {
         method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(7000),
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: chatId, text }),
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       const payload = record(await result.json());
-      if (result.ok && payload?.ok === true && integer(record(payload.result)?.message_id, 1)) {
+      if (result.ok && payload?.ok === true &&
+        (callbackId ? payload.result === true : integer(record(payload.result)?.message_id, 1))) {
         return { status: 'sent' };
       }
       if (payload?.ok === false && integer(payload.error_code, 400)) {

@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "node --test tests/*.test.ts",
     "test:db": "bash scripts/test-db.sh",
+    "content:run": "node scripts/content-runner.ts",
     "test:modes": "node scripts/test-modes.mjs"
   },
   "dependencies": {

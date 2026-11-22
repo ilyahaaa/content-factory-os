@@ -92,7 +92,7 @@ export function resolveTemplate(id: string, version: number): TemplateDefinition
 export function createSampleDraft(request: GenerationRequest, blueprint: BrandBlueprint): SampleDraft {
   validateBlueprint(blueprint);
   if (!request.tenantId.trim() || !request.projectId.trim() ||
-      !request.blueprintVersion.trim() || !request.idea.trim() || request.idea.length > 2000) {
+      !request.blueprintVersion.trim() || !request.idea.trim() || [...request.idea].length > 2000) {
     throw new Error('Invalid generation request');
   }
   const template = resolveTemplate(request.templateId, request.templateVersion);

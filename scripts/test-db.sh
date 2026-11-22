@@ -29,7 +29,7 @@ psql_in cfos_test < "${migrations[0]}"
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'stage_only|7|0|0' ]]
 psql_in cfos_test -c "insert into public.tenants (name) values ('Upgrade fixture')"
 before=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
-for migration in "${migrations[@]:1}"; do psql_in cfos_test < "$migration"; done
+psql_in cfos_test < "${migrations[1]}"
 after=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
 [[ "$before" == "$after" ]]
 [[ $(psql_in cfos_test -Atc "select name from public.tenants") == 'Upgrade fixture' ]]
@@ -60,11 +60,22 @@ psql_in cfos_test -c "delete from public.memberships where user_id = '10000000-0
 psql_in cfos_test -c "delete from public.tenants where name = 'Russia: The Real Cost'"
 psql_in cfos_test -c "delete from auth.users where id = '10000000-0000-0000-0000-000000000011'"
 echo 'Additive Telegram migration preserved all existing RLS policies, ACLs and fixture data.'
+docker exec "$container" createdb -U postgres -T cfos_test cfos_upgrade
+psql_in cfos_upgrade < tests/db/production-upgrade.sql
+psql_in cfos_upgrade < "${migrations[2]}"
+[[ $(psql_in cfos_upgrade -Atc "select v.body from public.publication_review_versions v join public.approvals a using (tenant_id, project_id, publication_id, review_revision)") == 'Legacy copy' ]]
+psql_in cfos_upgrade < supabase/production-rollback.sql
+[[ $(psql_in cfos_upgrade -Atc "select body || ':' || status from public.publications") == 'Legacy copy:approved' ]]
+echo 'Legacy review snapshot migration and rollback verified.'
+
+psql_in cfos_test < "${migrations[2]}"
+[[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'stop_review_schema|7|4|0' ]]
 psql_in cfos_test < tests/db/rls.sql
 psql_in cfos_test < tests/db/telegram.sql
 
 psql_in cfos_test -c "insert into public.tenants (name) values ('Restore fixture')"
 docker exec "$container" pg_dump -U postgres -Fc -f /tmp/cfos-backup.dump cfos_test
+psql_in cfos_test < supabase/production-rollback.sql
 psql_in cfos_test < supabase/telegram-rollback.sql
 psql_in cfos_test < supabase/rollback.sql
 [[ $(psql_in cfos_test -Atc "select to_regclass('public.tenants') is null and to_regclass('auth.users') is not null") == t ]]
@@ -78,3 +89,4 @@ psql_in cfos_restore < tests/db/rls.sql
 psql_in cfos_restore < tests/db/telegram.sql
 echo 'Rollback, migration reapplication, backup and restore verified on disposable PostgreSQL.'
 node tests/db/telegram-webhook.mjs "$container"
+node tests/db/telegram-production.mjs "$container"

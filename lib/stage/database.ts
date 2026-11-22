@@ -61,6 +61,10 @@ export type Database = {
       cfos_telegram_request_link: {
         Args: { p_tenant: string; p_project: string; p_bot: number; p_user: string; p_chat: string }; Returns: string;
       };
+      cfos_telegram_request_actor_link: {
+        Args: { p_tenant: string; p_project: string; p_bot: number; p_user: string; p_chat: string; p_actor?: string };
+        Returns: string;
+      };
       cfos_telegram_revoke_link: {
         Args: { p_tenant: string; p_project: string; p_link: string }; Returns: boolean;
       };

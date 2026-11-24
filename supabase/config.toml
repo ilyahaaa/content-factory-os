@@ -1,0 +1,3 @@
+[functions.content-runner]
+entrypoint = "./functions/content-runner/index.mjs"
+verify_jwt = false

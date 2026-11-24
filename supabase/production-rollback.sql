@@ -1,5 +1,9 @@
 begin;
 
+drop function if exists public.cfos_content_heartbeat(uuid, uuid, uuid, uuid);
+drop trigger if exists reset_content_heartbeat on public.content_jobs;
+drop function if exists cfos_private.reset_content_heartbeat();
+
 create or replace function public.cfos_telegram_receive(
   p_bot bigint, p_update bigint, p_user bigint, p_chat bigint, p_message bigint, p_message_at timestamptz,
   p_kind text, p_text text

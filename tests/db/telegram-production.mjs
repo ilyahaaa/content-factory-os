@@ -129,12 +129,27 @@ const claim = () => JSON.parse(sql("select coalesce(cfos_content_claim(), 'null'
 const lease = claim();
 assert.equal(lease.id, job);
 assert.equal(claim(), null);
+const heartbeat = (overrides = {}, actor = worker) => sql(
+  "select cfos_content_heartbeat(:'org', :'project', :'job', :'token');",
+  { org: tenant, project, job, token: lease.lease, ...overrides }, actor);
+const deadline = () => Number(sql("select extract(epoch from lease_expires_at) from content_jobs where id = :'job';", { job }));
+const initialDeadline = deadline();
+assert.throws(() => heartbeat({}, { actor: owner }), /permission denied/);
+assert.equal(heartbeat({}, { login: 'cfos_unscoped_test' }), 'f');
+assert.equal(heartbeat({ org: otherTenant }), 'f');
+assert.equal(heartbeat({ token: '50000000-0000-0000-0000-000000000001' }), 'f');
+assert.equal(heartbeat(), 't');
+assert.equal(deadline() - initialDeadline, 30);
+assert.equal(heartbeat(), 't');
+assert.equal(deadline() - initialDeadline, 30);
+
 assert.equal(sql("select extract(epoch from retry_at - lease_expires_at) from content_jobs where id = :'job';",
   { job }), '15.000000');
 sql("update content_jobs set lease_expires_at = now() - interval '1 second' where id = :'job';", { job });
 assert.equal(claim(), null);
 assert.match((await command(801, '/status ' + job)).text, /awaiting retry/);
 sql("update content_jobs set retry_at = now() - interval '100 milliseconds' where id = :'job';", { job });
+assert.equal(heartbeat(), 'f');
 let currentLease;
 const result = await runSampleJob({
   async claim() { currentLease = claim(); return currentLease; },

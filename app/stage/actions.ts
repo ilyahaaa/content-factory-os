@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { manualImportState, parseManualImport } from '../../lib/production/manual';
 import type { Scope } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
@@ -98,4 +99,40 @@ export async function applyPublication(scope: Scope, _previous: FormState, form:
     return { ...actionError(error), values };
   }
   redirect(stagePath(args.p_tenant, args.p_project, args.p_action === 'delete' ? undefined : id));
+}
+
+export async function importManualDraft(binding: Parameters<typeof parseManualImport>[0], _previous: FormState,
+  form: FormData): Promise<FormState> {
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  let result;
+  try {
+    result = parseManualImport(binding, form.get('manual'));
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : unavailable.error };
+  }
+  const scope = { tenant: binding.tenant, project: binding.project };
+  const conflict = new RepositoryError('conflict');
+  const readState = async () => {
+    const { role, selected } = await repo.workspace(scope, binding.id);
+    if (!selected || (role !== 'owner' && role !== 'editor')) throw new RepositoryError('forbidden');
+    return manualImportState(binding, selected, result);
+  };
+  try {
+    const state = await readState();
+    if (state === 'stale') throw conflict;
+    if (state === 'ready') {
+      try {
+        await repo.applyPublication({
+          p_tenant: scope.tenant, p_project: scope.project, p_publication: binding.id, p_revision: binding.revision,
+          p_action: 'edit', p_title: result.title, p_body: result.body, p_format: binding.format,
+        });
+      } catch (error) {
+        if (!(error instanceof RepositoryError && error.code === 'conflict') || await readState() !== 'replayed') throw error;
+      }
+    }
+  } catch (error) {
+    return actionError(error);
+  }
+  redirect(stagePath(scope.tenant, scope.project, binding.id));
 }

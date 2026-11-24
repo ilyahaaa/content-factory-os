@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { manualPrompt } from '../../lib/production/manual';
 import type { stageRepository } from '../../lib/stage/repository';
 import type { Scope } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
@@ -6,8 +7,8 @@ import { inboxPath } from '../../lib/telegram/inbox';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
 import { channelFor, statusLabels } from '../workflow';
-import { applyPublication } from './actions';
-import { CreatePublicationForm, DeletePublicationForm, EditPublicationForm, WorkflowForm } from './forms';
+import { applyPublication, importManualDraft } from './actions';
+import { CreatePublicationForm, DeletePublicationForm, EditPublicationForm, ManualDraftForm, WorkflowForm } from './forms';
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
@@ -16,6 +17,8 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
   const { role, brand, selected, items, events } = workspace;
   const action = applyPublication.bind(null, scope);
   const editable = selected && allowEdit(role, selected);
+  const manual = editable && selected.status === 'draft'
+    ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
   return <>
     <section className="panel detail-panel stage-project">
       <div className="section-heading">
@@ -50,6 +53,7 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           <p className="stage-hint">{statusLabels[selected.status]} · Revision {selected.revision}
             {selected.scheduled_on ? <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></> : null}</p>
           {editable && <EditPublicationForm action={action} item={selected} />}
+          {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualPrompt(manual, selected, brand)} />}
           <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
           <p className="stage-hint">Channel · {channelFor(selected.format)}</p>
           <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />

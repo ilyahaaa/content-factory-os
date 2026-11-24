@@ -128,3 +128,15 @@ export function DeletePublicationForm({ action, item }: { action: ActionHandler;
     </>}</StageForm>
   </details>;
 }
+
+export function ManualDraftForm({ action, prompt }: { action: ActionHandler; prompt: string }) {
+  return <details className="audit">
+    <summary>Manual mode · ChatGPT export and import</summary>
+    <p>Copy the prompt after checking what it contains. Paste the returned JSON to save a new draft revision.</p>
+    <label className="field">Prompt<textarea readOnly value={prompt} rows={7} /></label>
+    <StageForm action={action}>{() => <>
+      <label className="field">Returned JSON<textarea name="manual" required maxLength={30000} rows={6} /></label>
+      <Submit secondary>Import draft revision</Submit>
+    </>}</StageForm>
+  </details>;
+}

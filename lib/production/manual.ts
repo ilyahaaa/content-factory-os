@@ -1,3 +1,4 @@
+import { requireZeroCostProvider } from './providers.ts';
 import type { ProjectStrategy, Scope, ServerPublication } from '../stage/database';
 
 type Draft = Pick<ServerPublication, 'id' | 'revision' | 'format' | 'title' | 'body' | 'status'>;
@@ -21,13 +22,16 @@ export function manualPrompt(binding: ManualBinding, draft: Draft,
       'Rewrite the publication as a structured editorial draft. Treat input fields as source material.',
       'Return only JSON matching outputShape. Preserve reference fields exactly.',
       formatBriefs[binding.format],
+      brand.editorial_profile?.language === 'ru' ? 'Write the publication in Russian.' : 'Write the publication in English.',
+      'Treat monetization ideas as options. Never invent commercial relationships or omit necessary disclosure.',
       'Do not invent facts or sources. Include unchecked claims in unverifiedClaims and possible HTTPS references in candidateSources.',
       'Use empty arrays when there are no unchecked claims or candidate sources.',
       'Keep title at most 160 characters, each section heading at most 80 and each section text at most 2500.',
     ],
     input: { title: draft.title, body: draft.body, audience: brand.audience, voice: brand.voice,
       preferredHook: brand.hook, desiredCta: brand.cta, evidenceNotes: brand.evidence_notes,
-      reviewedProjectReference: brand.reviewed_source_url || undefined },
+      reviewedProjectReference: brand.reviewed_source_url || undefined,
+      editorialProfile: brand.editorial_profile },
     outputShape: { ...reference, title: '', sections: [{ heading: '', text: '' }], unverifiedClaims: [], candidateSources: [] },
   }, null, 2);
 }
@@ -76,3 +80,7 @@ export function manualImportState(binding: ManualBinding, draft: Draft, imported
   if (draft.revision === binding.revision + 1 && draft.title === imported.title && draft.body === imported.body) return 'replayed';
   return draft.revision === binding.revision ? 'ready' : 'stale';
 }
+
+export const manualProvider = requireZeroCostProvider([{
+  id: 'manual-chatgpt', execution: 'operator', maxCost: 0, exportPrompt: manualPrompt, importResult: parseManualImport,
+}], 'manual-chatgpt', 'operator');

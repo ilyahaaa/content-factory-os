@@ -1,4 +1,11 @@
+import { requireZeroCostProvider } from './providers.ts';
 import { generateSample, parseLease, parseLeaseIdentity, type LeaseIdentity } from './sample.ts';
+
+const providers = [{ id: 'sample', execution: 'offline', maxCost: 0, generate: generateSample }] as const;
+
+export function sampleProvider(requested: string | undefined = 'sample') {
+  return requireZeroCostProvider(providers, requested, 'offline');
+}
 
 export function contentDatabaseUrl(value: string | undefined) {
   try {
@@ -14,7 +21,7 @@ export function contentDatabaseUrl(value: string | undefined) {
 export async function runSampleJob(database: {
   claim(): Promise<unknown>;
   finish(job: LeaseIdentity, sample: ReturnType<typeof generateSample> | null): Promise<'completed' | 'failed' | null>;
-}) {
+}, provider = sampleProvider()) {
   const claimed = await database.claim();
   if (claimed === null) return 'idle';
   let identity: LeaseIdentity;
@@ -26,7 +33,7 @@ export async function runSampleJob(database: {
   }
   let sample: ReturnType<typeof generateSample> | null = null;
   try {
-    sample = generateSample(parseLease(claimed));
+    sample = provider.generate(parseLease(claimed));
   } catch {
     // The database records a terminal validation failure without retaining invalid sample text.
   }

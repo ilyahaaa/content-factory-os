@@ -96,7 +96,7 @@ test('webhook rejects other methods, incomplete config, wrong origin or path, ba
 
 test('group, bot, stale and unrelated updates cannot reach the database', async () => {
   for (const body of [fixture({ chat: { type: 'group', id: -1 } }), fixture({ from: { id: 1, is_bot: true } }),
-    fixture({ date: now / 1000 - 86401 }), fixture({ text: '/start' }), { update_id: 7, edited_message: {} }]) {
+    fixture({ date: now / 1000 - 86401 }), fixture({ text: '/start invalid-code' }), { update_id: 7, edited_message: {} }]) {
     assert.equal((await handleTelegramWebhook(request(body), config, denied)).status, 200);
   }
 });

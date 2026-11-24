@@ -9,14 +9,17 @@ export type Scope = { tenant: string; project: string };
 type Tenant = { id: string; name: string };
 type Membership = { tenant_id: string; user_id: string; role: Role };
 type Project = { tenant_id: string; id: string; name: string; editorial_timezone: string };
+export type EditorialProfile = { language: 'en' | 'ru'; theme: 'midnight' | 'paper' | 'cobalt'; topic: string; pillars: string; monetization: string;
+  platforms: ('threads' | 'instagram')[] };
 export type ProjectStrategy = {
   audience: string; voice: string; strategy_revision: number; hook: string; cta: string;
+  editorial_profile: EditorialProfile;
   evidence_notes: string; reviewed_source_url: string; reviewed_source_at: string | null;
 };
 type Brand = { tenant_id: string; project_id: string } & ProjectStrategy;
 export type StrategyArgs = {
   p_tenant: string; p_project: string; p_revision: number; p_audience: string; p_voice: string;
-  p_hook: string; p_cta: string; p_evidence_notes: string; p_reviewed_source_url: string;
+  p_hook: string; p_cta: string; p_evidence_notes: string; p_reviewed_source_url: string; p_profile: EditorialProfile;
 };
 export type ServerPublication = {
   tenant_id: string; project_id: string; id: string; title: string; body: string;
@@ -83,15 +86,21 @@ export type Database = {
       cfos_telegram_revoke_link: {
         Args: { p_tenant: string; p_project: string; p_link: string }; Returns: boolean;
       };
-      cfos_import_publication_metrics: { Args: { p_tenant: string; p_project: string; p_publication: string;
-        p_day: string; p_views: number; p_reactions: number; p_comments: number; p_shares: number }; Returns: boolean };
+      cfos_import_extended_metrics: { Args: { p_tenant: string; p_project: string; p_publication: string;
+        p_day: string; p_views: number; p_reactions: number; p_comments: number; p_shares: number;
+        p_reach: number | null; p_saves: number | null; p_clicks: number | null; p_follows: number | null };
+        Returns: boolean };
       cfos_import_project_template: { Args: { p_tenant: string; p_template: ProjectTemplate }; Returns: string };
       cfos_export_project_template: { Args: { p_tenant: string; p_project: string }; Returns: ProjectTemplate | null };
       cfos_set_editorial_intent: {
         Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number; p_day: string | null };
         Returns: number;
       };
-      cfos_update_project_strategy: { Args: StrategyArgs; Returns: number };
+      cfos_update_project_profile: { Args: StrategyArgs; Returns: number };
+      cfos_mock_publish: {
+        Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number };
+        Returns: { status: 'simulated'; channel: 'threads' | 'instagram'; scheduledOn: string; idempotencyKey: string };
+      };
       cfos_approved_export: {
         Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number };
         Returns: {

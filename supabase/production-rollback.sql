@@ -16,6 +16,7 @@ create unique index if not exists telegram_active_identity on public.telegram_co
   (bot_id, telegram_user_id, telegram_chat_id) where activated_at is not null and revoked_at is null;
 alter table public.telegram_connections drop column if exists selected_at, drop column if exists selected_update;
 
+drop function if exists public.cfos_import_extended_metrics(uuid, uuid, uuid, date, integer, integer, integer, integer, integer, integer, integer, integer);
 drop function if exists public.cfos_import_publication_metrics(uuid, uuid, uuid, date, integer, integer, integer, integer);
 drop table if exists public.publication_metrics;
 
@@ -26,12 +27,18 @@ drop table if exists cfos_private.project_template_imports;
 drop function if exists public.cfos_set_editorial_intent(uuid, uuid, uuid, integer, date);
 alter table public.publications drop column if exists planned_on;
 
+drop function if exists public.cfos_update_project_profile(uuid, uuid, integer, text, text, text, text, text, text, jsonb);
+alter table public.brand_configurations drop column if exists editorial_profile;
+
 drop trigger if exists snapshot_job_strategy on public.content_jobs;
 drop function if exists cfos_private.snapshot_job_strategy();
 drop function if exists public.cfos_update_project_strategy(uuid, uuid, integer, text, text, text, text, text, text);
 alter table public.brand_configurations drop column if exists strategy_revision, drop column if exists hook,
   drop column if exists cta, drop column if exists evidence_notes, drop column if exists reviewed_source_url,
   drop column if exists reviewed_source_at, drop column if exists reviewed_source_by;
+
+drop function if exists public.cfos_mock_publish(uuid, uuid, uuid, integer);
+drop table if exists cfos_private.mock_publications;
 
 drop function if exists public.cfos_approved_export(uuid, uuid, uuid, integer);
 
@@ -247,6 +254,7 @@ drop function public.cfos_content_claim();
 drop trigger clear_telegram_reply on public.telegram_deliveries;
 drop function cfos_private.clear_telegram_reply();
 drop function cfos_private.telegram_command(public.telegram_connections, bigint, bigint, timestamptz, text);
+drop function if exists cfos_private.telegram_project_command(public.telegram_connections, bigint, bigint, timestamptz, text);
 drop function if exists cfos_private.telegram_calendar_command(public.telegram_connections, bigint, bigint, timestamptz, text);
 drop function if exists cfos_private.telegram_editorial_command(public.telegram_connections, bigint, bigint, timestamptz, text);
 drop function public.cfos_telegram_request_actor_link(uuid, uuid, bigint, bigint, bigint, uuid);

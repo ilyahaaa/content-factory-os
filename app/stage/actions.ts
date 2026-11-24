@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { manualImportState, parseManualImport } from '../../lib/production/manual';
+import { manualImportState, manualProvider } from '../../lib/production/manual';
 import type { Scope } from '../../lib/stage/database';
 import { parseDailyMetrics } from '../../lib/stage/metrics';
 import { parseProjectTemplate } from '../../lib/stage/project-template';
@@ -104,13 +104,13 @@ export async function applyPublication(scope: Scope, _previous: FormState, form:
   redirect(stagePath(args.p_tenant, args.p_project, args.p_action === 'delete' ? undefined : id));
 }
 
-export async function importManualDraft(binding: Parameters<typeof parseManualImport>[0], _previous: FormState,
+export async function importManualDraft(binding: Parameters<typeof manualProvider.importResult>[0], _previous: FormState,
   form: FormData): Promise<FormState> {
   const repo = await authorizedRepository();
   if (!repo) return unavailable;
   let result;
   try {
-    result = parseManualImport(binding, form.get('manual'));
+    result = manualProvider.importResult(binding, form.get('manual'));
   } catch (error) {
     return { error: error instanceof Error ? error.message : unavailable.error };
   }
@@ -192,4 +192,18 @@ export async function importPublicationMetrics(scope: Scope, publication: string
     return actionError(error);
   }
   redirect(stagePath(scope.tenant, scope.project, publication));
+}
+
+export async function simulatePublication(scope: Scope, publication: string, revision: number): Promise<FormState> {
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !isUuid(publication) ||
+      !Number.isSafeInteger(revision) || revision < 1 || revision > 2147483647) {
+    return { error: 'Некорректная версия публикации.' };
+  }
+  const session = await stageSession(true);
+  if (session.status !== 'ready') return unavailable;
+  const { data, error } = await session.client.rpc('cfos_mock_publish', {
+    p_tenant: scope.tenant, p_project: scope.project, p_publication: publication, p_revision: revision,
+  });
+  if (error || !data) return { error: 'Для симуляции нужна текущая версия из расписания.' };
+  return { message: 'Симуляция сохранена: ' + data.channel + ' · ' + data.scheduledOn };
 }

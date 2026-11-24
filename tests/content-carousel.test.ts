@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carouselPng, carouselSlides } from '../lib/production/carousel.ts';
+import { carouselPng, carouselSlides, visualOptions } from '../lib/production/carousel.ts';
 
 test('carousel preserves overflowing text across pages and caps oversized artifacts', () => {
   const word = 'Ж'.repeat(25);
@@ -37,4 +37,17 @@ test('cover renders a deterministic downloadable PNG at the declared size', asyn
   assert.equal(data.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [1080, 1080]);
   assert.equal(carouselPng(slides, 99), null);
+});
+
+test('renders portrait slides and vertical covers with allowlisted palettes', async () => {
+  const slides = carouselSlides('Cover', 'An editorial slide')!;
+  const slide = Buffer.from(await carouselPng(slides, 1)!.arrayBuffer());
+  const cover = carouselPng(slides, 0, { size: 'story', theme: 'paper', preview: true })!;
+  const vertical = Buffer.from(await cover.arrayBuffer());
+  assert.equal(slide.readUInt32BE(20), 1350);
+  assert.equal(vertical.readUInt32BE(20), 1920);
+  assert.match(cover.headers.get('content-disposition') ?? '', /^inline/);
+  assert.equal(carouselPng(slides, 1, { size: 'story' }), null);
+  assert.equal(visualOptions('invalid', null, null), null);
+  assert.equal(visualOptions('square', 'untrusted', '1'), null);
 });

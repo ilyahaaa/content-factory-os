@@ -1,6 +1,7 @@
+import { editorialIdeas } from '../../lib/production/ideas';
 import Link from 'next/link';
-import { carouselPath, carouselSlides } from '../../lib/production/carousel';
-import { manualPrompt } from '../../lib/production/manual';
+import { carouselPath, carouselSlides, visualThemes } from '../../lib/production/carousel';
+import { manualProvider } from '../../lib/production/manual';
 import type { stageRepository } from '../../lib/stage/repository';
 import type { Scope } from '../../lib/stage/database';
 import { metricRecommendation } from '../../lib/stage/metrics';
@@ -9,8 +10,8 @@ import { inboxPath } from '../../lib/telegram/inbox';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
 import { channelFor, statusLabels } from '../workflow';
-import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, updateProjectStrategy } from './actions';
-import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, StrategyForm, WorkflowForm } from './forms';
+import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication, updateProjectStrategy } from './actions';
+import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, StrategyForm, WorkflowForm } from './forms';
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
@@ -21,6 +22,7 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
   const editable = selected && allowEdit(role, selected);
   const manual = editable && selected.status === 'draft'
     ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
+  const suggestions = brand.editorial_profile ? editorialIdeas(brand.editorial_profile) : [];
   const carousel = selected?.format === 'Carousel' ? carouselSlides(selected.title, selected.body) : null;
   return <>
     <section className="panel detail-panel stage-project">
@@ -42,6 +44,10 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           {brand.reviewed_source_at && <> · <time dateTime={brand.reviewed_source_at}>{brand.reviewed_source_at.slice(0, 10)}</time></>}
         </p>}
       </details>
+      {suggestions.length > 0 && <details className="audit">
+        <summary>Идеи по редакционным рубрикам</summary>
+        <ul>{suggestions.map(idea => <li key={idea.title}>{idea.format} · {idea.title}</li>)}</ul>
+      </details>}
       {canRun(role, 'create') && <details className="audit">
         <summary>New publication</summary>
         <CreatePublicationForm action={action} />
@@ -67,26 +73,35 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           {editable && <EditorialIntentForm
             action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />}
           {editable && <EditPublicationForm action={action} item={selected} />}
-          {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualPrompt(manual, selected, brand)} />}
+          {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualProvider.exportPrompt(manual, selected, brand)} />}
           <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
           {selected.format === 'Carousel' && <details className="audit">
             <summary>Download carousel images</summary>
-            {carousel ? <ul>{carousel.map((_, index) => <li key={index}>
-              <a href={carouselPath(scope, selected.id, selected.revision, index)} download>
-                {index === 0 ? 'Cover PNG' : `Slide ${index} PNG`}
-              </a>
-            </li>)}</ul> : <p>The copy exceeds the layout limit or uses unsupported characters. Review the text before rendering.</p>}
+            {carousel ? <>
+              <ul>{visualThemes.map(theme => <li key={theme}>
+                {theme}{' · '}
+                <a href={carouselPath(scope, selected.id, selected.revision, 0, { theme, preview: true })}>Preview</a>
+                {' · '}<a href={carouselPath(scope, selected.id, selected.revision, 0, { theme })} download>1080×1080</a>
+                {' · '}<a href={carouselPath(scope, selected.id, selected.revision, 0, { theme, size: 'story' })} download>1080×1920</a>
+              </li>)}</ul>
+              <ul>{carousel.slice(1).map((_, index) => <li key={index}>
+                <a href={carouselPath(scope, selected.id, selected.revision, index + 1)} download>Slide {index + 1} · 1080×1350</a>
+              </li>)}</ul>
+            </> : <p>The copy exceeds the layout limit or uses unsupported characters. Review the text before rendering.</p>}
           </details>}
           <p className="stage-hint">Channel · {channelFor(selected.format)}</p>
           {(selected.status === 'approved' || selected.status === 'scheduled') && <a className="button secondary"
             href={'/stage/export?' + new URLSearchParams({ tenant, project, publication: selected.id,
               revision: String(selected.revision) })} download>Download approved copy as JSON</a>}
+          {selected.status === 'scheduled' && role !== 'reviewer' && <MockPublicationForm
+            action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />}
           {selected.status === 'published' && <details className="audit">
             <summary>Publication metrics</summary>
             <p>{metricRecommendation(workspace.metrics)}</p>
             {workspace.metrics.length > 0 && <ul>{workspace.metrics.map(row => <li key={row.measured_on}>
               <time dateTime={row.measured_on}>{row.measured_on}</time> · {row.views} views · {row.reactions} reactions ·{' '}
               {row.comments} comments · {row.shares} shares
+              {row.reach != null && <> · {row.reach} reach · {row.saves} saves · {row.clicks} clicks · {row.follows} follows</>}
             </li>)}</ul>}
             {role !== 'reviewer' && <MetricsImportForm action={importPublicationMetrics.bind(null, scope, selected.id)} />}
           </details>}

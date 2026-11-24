@@ -90,9 +90,18 @@ export function strategyInput(scope: Scope, revision: number, form: FormData): S
   if (source && (!/^https:\/\/[a-zA-Z0-9.-]+(?:\/[^\s?#@]*)?$/.test(source) || form.get('sourceReviewed') !== 'on')) {
     throw new Error('Enter a clean HTTPS source URL and confirm you reviewed it.');
   }
+  const language = form.get('language');
+  const theme = form.get('theme');
+  const platforms = (['threads', 'instagram'] as const).filter(platform => form.getAll('platforms').includes(platform));
+  if ((language !== 'en' && language !== 'ru') || !platforms.length || platforms.length !== form.getAll('platforms').length) {
+    throw new Error('Choose a supported language and at least one platform.');
+  }
+  if (theme !== 'midnight' && theme !== 'paper' && theme !== 'cobalt') throw new Error('Choose a supported palette.');
   return {
     p_tenant: scope.tenant, p_project: scope.project, p_revision: revision,
     p_audience: text('audience', 1000, true), p_voice: text('voice', 1000, true), p_hook: text('hook', 250),
     p_cta: text('cta', 250), p_evidence_notes: text('evidence', 500), p_reviewed_source_url: source,
+    p_profile: { language, theme, platforms, topic: text('topic', 250), pillars: text('pillars', 1500),
+      monetization: text('monetization', 1000) },
   };
 }

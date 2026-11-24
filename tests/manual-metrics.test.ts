@@ -16,3 +16,11 @@ test('metrics import rejects invalid fields and produces a bounded recommendatio
     assert.throws(() => parseDailyMetrics(JSON.stringify(invalid)), /Paste daily metrics JSON/);
   }
 });
+
+test('extended metrics preserve reported zeros and reject incomplete aggregates', () => {
+  const extended = { ...row, reach: 115, saves: 1, clicks: 0, follows: 0 };
+  const parsed = parseDailyMetrics(JSON.stringify(extended));
+  assert.equal(parsed.clicks, 0);
+  assert.match(metricRecommendation([parsed, parsed]), /specific next step/);
+  assert.throws(() => parseDailyMetrics(JSON.stringify({ ...row, reach: 100 })), /Paste daily metrics/);
+});

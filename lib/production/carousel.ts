@@ -41,30 +41,54 @@ export function carouselSlides(title: string, body: string) {
   return [cover, ...Array.from({ length: pages }, (_, index) => lines.slice(index * bodyLines, (index + 1) * bodyLines))];
 }
 
-export function carouselPng(slides: string[][], index: number) {
+const palettes = {
+  midnight: { background: '#101c29', foreground: '#f7f6ee', accent: '#9ae8c0' },
+  paper: { background: '#f8efe1', foreground: '#28231e', accent: '#884222' },
+  cobalt: { background: '#172d76', foreground: '#ffffff', accent: '#ffdc7a' },
+} as const;
+export const visualThemes = ['midnight', 'paper', 'cobalt'] as const;
+export type VisualTheme = typeof visualThemes[number];
+export type VisualSize = 'square' | 'portrait' | 'story';
+export type VisualOptions = { size?: VisualSize; theme?: VisualTheme; preview?: boolean };
+
+export function visualOptions(size: string | null, theme: string | null, preview: string | null): VisualOptions | null {
+  if (size !== null && size !== 'square' && size !== 'portrait' && size !== 'story') return null;
+  const palette = visualThemes.find(name => name === theme);
+  if ((theme !== null && !palette) || (preview !== null && preview !== '1')) return null;
+  return { size: size ?? undefined, theme: palette, preview: preview === '1' };
+}
+
+export function carouselPng(slides: string[][], index: number, options: VisualOptions = {}) {
   const slide = slides[index];
-  if (!slide) return null;
+  const size = options.size ?? (index === 0 ? 'square' : 'portrait');
+  if (!slide || (size === 'story' && index !== 0)) return null;
+  const height = size === 'portrait' ? 1350 : size === 'story' ? 1920 : 1080;
+  const palette = palettes[options.theme ?? 'midnight'];
   return new ImageResponse(h('div', {
     style: {
       display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-      width: '100%', height: '100%', padding: '88px', backgroundColor: '#101c29', color: '#f7f6ee',
+      width: '100%', height: '100%', padding: '88px', backgroundColor: palette.background, color: palette.foreground,
     },
   }, [
-    h('div', { key: 'label', style: { color: '#9ae8c0', fontSize: 30 } }, index === 0 ? 'Cover' : 'Carousel'),
+    h('div', { key: 'label', style: { color: palette.accent, fontSize: 30 } }, index === 0 ? 'Cover' : 'Carousel'),
     h('div', { key: 'copy', style: { display: 'flex', flexDirection: 'column', fontSize: 33, lineHeight: 1.35 } },
       slide.map((line, lineIndex) => h('div', { key: lineIndex, style: { whiteSpace: 'pre' } }, line))),
-    h('div', { key: 'page', style: { color: '#9ae8c0', fontSize: 26 } }, `${index + 1} / ${slides.length}`),
+    h('div', { key: 'page', style: { color: palette.accent, fontSize: 26 } }, `${index + 1} / ${slides.length}`),
   ]), {
-    width: 1080, height: 1080,
+    width: 1080, height,
     headers: {
-      'content-disposition': `attachment; filename="carousel-${index + 1}.png"`,
+      'content-disposition': `${options.preview ? 'inline' : 'attachment'}; filename="carousel-${index + 1}-${size}.png"`,
       'cache-control': 'private, no-store',
     },
   });
 }
 
-export function carouselPath(scope: { tenant: string; project: string }, id: string, revision: number, index: number) {
-  return '/stage/carousel?' + new URLSearchParams({
+export function carouselPath(scope: { tenant: string; project: string }, id: string, revision: number, index: number, options: VisualOptions = {}) {
+  const query = new URLSearchParams({
     ...scope, publication: id, revision: String(revision), slide: String(index),
   });
+  if (options.preview) query.set('preview', '1');
+  if (options.theme) query.set('theme', options.theme);
+  if (options.size) query.set('size', options.size);
+  return '/stage/carousel?' + query;
 }

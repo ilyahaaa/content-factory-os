@@ -62,7 +62,7 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       const publications = () => client.from('publications').select('*')
         .eq('tenant_id', tenant).eq('project_id', projectId).is('deleted_at', null);
       const [brand, items, events, selected] = await Promise.all([
-        client.from('brand_configurations').select('audience, voice, strategy_revision, hook, cta, evidence_notes, reviewed_source_url, reviewed_source_at')
+        client.from('brand_configurations').select('audience, voice, strategy_revision, hook, cta, evidence_notes, reviewed_source_url, reviewed_source_at, editorial_profile')
           .eq('tenant_id', tenant).eq('project_id', projectId).maybeSingle(),
         publications().order('updated_at', { ascending: false }).order('id').limit(100),
         client.from('audit_events').select('*').eq('tenant_id', tenant).eq('project_id', projectId)
@@ -71,7 +71,7 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       ]);
       const item = selected ? result(selected) : null;
       const metrics = item?.status === 'published' ? result(await client.from('publication_metrics')
-        .select('measured_on, views, reactions, comments, shares')
+        .select('measured_on, views, reactions, comments, shares, reach, saves, clicks, follows')
         .eq('tenant_id', tenant).eq('project_id', projectId).eq('publication_id', item.id)
         .order('measured_on', { ascending: false }).limit(14)) : [];
       return { role, project: selectedProject, brand: result(brand), items: result(items),
@@ -110,9 +110,10 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
     async importMetrics(scope: Scope, publication: string, daily: DailyMetrics) {
       const { role } = await membership(scope.tenant);
       if (role !== 'owner' && role !== 'editor') throw new RepositoryError('forbidden');
-      return result(await client.rpc('cfos_import_publication_metrics', {
+      return result(await client.rpc('cfos_import_extended_metrics', {
         p_tenant: scope.tenant, p_project: scope.project, p_publication: publication, p_day: daily.measured_on,
         p_views: daily.views, p_reactions: daily.reactions, p_comments: daily.comments, p_shares: daily.shares,
+        p_reach: daily.reach ?? null, p_saves: daily.saves ?? null, p_clicks: daily.clicks ?? null, p_follows: daily.follows ?? null,
       }));
     },
     async importProjectTemplate(tenant: string, template: ProjectTemplate) {
@@ -124,7 +125,7 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       const { role } = await membership(args.p_tenant);
       if (role !== 'owner') throw new RepositoryError('forbidden');
       await project({ tenant: args.p_tenant, project: args.p_project });
-      return result(await client.rpc('cfos_update_project_strategy', args));
+      return result(await client.rpc('cfos_update_project_profile', args));
     },
     async createProject(args: ProjectArgs) {
       const member = await membership(args.p_tenant);

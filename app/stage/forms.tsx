@@ -152,6 +152,22 @@ export function StrategyForm({ action, strategy }: { action: ActionHandler; stra
     <label className="field">Reviewed project reference<input name="source" type="url" maxLength={500}
       defaultValue={strategy.reviewed_source_url} /></label>
     <label><input name="sourceReviewed" type="checkbox" /> I checked this reference and may share its URL</label>
+    <label className="field">Язык материала<select name="language" defaultValue={strategy.editorial_profile.language}>
+      <option value="en">English</option><option value="ru">Русский</option>
+    </select></label>
+    <label className="field">Палитра бренда<select name="theme" defaultValue={strategy.editorial_profile.theme}>
+      <option value="midnight">Midnight</option><option value="paper">Paper</option><option value="cobalt">Cobalt</option>
+    </select></label>
+    <fieldset><legend>Платформы</legend>
+      {(['threads', 'instagram'] as const).map(platform => <label key={platform}>
+        <input type="checkbox" name="platforms" value={platform} defaultChecked={strategy.editorial_profile.platforms.includes(platform)} />
+        {platform}
+      </label>)}
+    </fieldset>
+    <label className="field">Тематика<input name="topic" maxLength={250} defaultValue={strategy.editorial_profile.topic} /></label>
+    <label className="field">Рубрики<textarea name="pillars" rows={2} maxLength={1500} defaultValue={strategy.editorial_profile.pillars} /></label>
+    <label className="field">Варианты монетизации<textarea name="monetization" rows={2}
+      maxLength={1000} defaultValue={strategy.editorial_profile.monetization} /></label>
     <Submit secondary>Save strategy</Submit>
   </>}</StageForm>;
 }
@@ -177,7 +193,11 @@ export function ProjectTemplateForm({ action }: { action: ActionHandler }) {
 export function MetricsImportForm({ action }: { action: ActionHandler }) {
   return <StageForm action={action}>{() => <>
     <label className="field">Daily metrics JSON<textarea name="metrics" maxLength={1024} rows={4} required
-      placeholder='{"date":"2026-01-01","views":125,"reactions":12,"comments":2,"shares":1}' /></label>
+      placeholder='{"date":"2026-01-01","views":125,"reactions":12,"comments":2,"shares":1,"reach":100,"saves":2,"clicks":3,"follows":1}' /></label>
     <Submit secondary>Import daily metrics</Submit>
   </>}</StageForm>;
+}
+
+export function MockPublicationForm({ action }: { action: ActionHandler }) {
+  return <StageForm action={action}>{() => <Submit secondary>Симулировать публикацию</Submit>}</StageForm>;
 }

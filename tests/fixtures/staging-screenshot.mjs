@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 
 const tenant = '10000000-0000-0000-0000-000000000001';
 const project = '20000000-0000-0000-0000-000000000001';
+const publication = '40000000-0000-0000-0000-000000000001';
 const user = { id: '30000000-0000-0000-0000-000000000001', aud: 'authenticated', email: 'fixture@example.test',
   role: 'authenticated', app_metadata: {}, user_metadata: {}, identities: [], created_at: '2026-11-24T00:00:00Z' };
 const expiresAt = Math.floor(Date.now() / 1000) + 3600;
@@ -15,11 +16,16 @@ const rows = {
   tenants: [{ id: tenant, name: 'Synthetic workspace' }],
   memberships: [{ tenant_id: tenant, role: 'owner' }],
   projects: [{ id: project, name: 'Editorial pilot', editorial_timezone: 'Europe/Moscow' }],
-  brand_configurations: [{ audience: 'Readers of editorial explainers', voice: 'Plain and evidence-led' }],
-  publications: [], audit_events: [],
+  brand_configurations: [{ audience: 'Readers of editorial explainers', voice: 'Plain and evidence-led', strategy_revision: 1,
+    hook: '', cta: '', evidence_notes: '', reviewed_source_url: '', reviewed_source_at: null,
+    editorial_profile: { language: 'en', theme: 'paper', topic: 'Everyday costs', pillars: 'Transport',
+      monetization: '', platforms: ['threads', 'instagram'] } }],
+  publications: [{ tenant_id: tenant, project_id: project, id: publication, revision: 1,
+    title: 'Synthetic cover', body: 'Scene 1 - Opening shot\nScene 2 - Detail and closing caption', format: 'Carousel',
+    status: 'draft', scheduled_on: null, planned_on: null, deleted_at: null }], audit_events: [],
   content_jobs: [
     { id: '1', format: 'carousel', status: 'queued', attempt: 0, failure: null, publication_id: null },
-    { id: '2', format: 'threads', status: 'completed', attempt: 1, failure: null, publication_id: null },
+    { id: '2', format: 'threads', status: 'completed', attempt: 1, failure: null, publication_id: publication },
     { id: '3', format: 'reels', status: 'failed', attempt: 3, failure: 'lease_expired', publication_id: null },
   ],
 };

@@ -280,6 +280,19 @@ assert.match((await command(803, '/plan 2035-01-01')).text, /No scheduled items/
 
 assert.equal(exportAt(8), '');
 assert.equal(exportAt(9), beforeSchedule);
+const mockPublish = (revision, actor = editor, projectId = project) => sql(
+  "select cfos_mock_publish(:'tenant', :'projectId', :'publication', :'revision');",
+  { publication, projectId, revision }, { actor });
+assert.throws(() => mockPublish(8), /current scheduled revision/);
+assert.throws(() => mockPublish(9, reviewer), /Operation is unavailable/);
+assert.throws(() => mockPublish(9, otherOwner), /Operation is unavailable/);
+assert.throws(() => mockPublish(9, editor, secondProject), /current scheduled revision/);
+const simulated = mockPublish(9);
+assert.equal(JSON.parse(simulated).channel, 'instagram');
+assert.equal(JSON.parse(simulated).status, 'simulated');
+assert.equal(mockPublish(9), simulated);
+assert.equal(sql("select status from publications where id=:'publication';", { publication }, { actor: editor }), 'scheduled');
+
 
 // A distinct review exercises rejection without resetting the scheduled publication.
 ageReceipts();
@@ -311,6 +324,8 @@ const foreignPair = createLink(chooser, otherOwner, otherProject, otherTenant, o
 const beforeForeignPair = replies.length;
 assert.equal((await incoming(chooser, '/start ' + foreignPair, ++update)).status, 200);
 assert.equal(replies.length, beforeForeignPair);
+assert.match((await command(chooser, '/start')).text, /Управление редакцией/);
+assert.match((await command(chooser, '/settings')).text, /Проект: Pilot A\nЧасовой пояс: Europe\/Moscow\nРоль: владелец/);
 const listed = await command(chooser, '/projects');
 assert.match(listed.text, /Pilot A \(selected\)/);
 assert.match(listed.text, /Pilot A2/);
@@ -353,6 +368,20 @@ assert.equal(sql("select planned_on || ':' || status || ':' || (scheduled_on is 
   { returned }, { actor: owner }), '2035-01-01:draft:true');
 assert.equal(exportAt(5, owner, { publication: returned }), '');
 assert.equal(planIntent(5, ''), '6');
+const profilePayload = { language: 'en', theme: 'paper', topic: 'Everyday costs', pillars: 'Food\nTransport',
+  monetization: 'Research brief', platforms: ['threads', 'instagram'] };
+const setProfile = (profile, actor = owner) => sql(
+  "select cfos_update_project_profile(:'tenant', :'project', 3, 'Readers', 'Plain', 'Hook changed after enqueue', '', '', '', :'profile');",
+  { project, profile: JSON.stringify(profile) }, { actor });
+assert.throws(() => setProfile(profilePayload, editor), /Operation is unavailable/);
+assert.throws(() => setProfile(profilePayload, otherOwner), /Operation is unavailable/);
+assert.throws(() => setProfile({ ...profilePayload, platforms: ['private'] }), /Invalid editorial platforms/);
+assert.equal(setProfile(profilePayload), '4');
+assert.throws(() => setProfile(profilePayload), /strategy changed/);
+assert.equal(sql("select editorial_profile->>'theme' from brand_configurations where project_id=:'project';",
+  { project }, { actor: owner }), 'paper');
+assert.equal(sql("select editorial_profile->>'theme' from brand_configurations where project_id=:'secondProject';",
+  { secondProject }, { actor: owner }), 'midnight');
 const exportStarter = (actor) => sql(
   "select cfos_export_project_template(:'tenant', :'project');", scope, { actor });
 assert.equal(exportStarter(editor), '');
@@ -386,6 +415,14 @@ assert.throws(() => importMetrics(121), /check constraint/);
 assert.equal(importMetrics(12), 't');
 assert.equal(importMetrics(12), 't');
 assert.throws(() => importMetrics(13), /Different metrics/);
+const extendMetrics = (reach, actor = editor) => sql(
+  "select cfos_import_extended_metrics(:'tenant', :'project', :'publication', :'day', 120, 12, 2, 1, :'reach', 2, 0, 1);",
+  { publication, project, day: measurementDay, reach }, { actor });
+assert.throws(() => extendMetrics(90, otherOwner), /Operation is unavailable/);
+assert.equal(extendMetrics(90), 't');
+assert.equal(extendMetrics(90), 't');
+assert.throws(() => extendMetrics(95), /Different extended metrics/);
+assert.equal(sql("select reach || ':' || clicks from publication_metrics;", {}, { actor: owner }), '90:0');
 assert.equal(sql("select reactions from publication_metrics where publication_id = :'publication';",
   { publication }, { actor: owner }), '12');
 assert.equal(sql("select count(publication_id) from publication_metrics;", {}, { actor: otherOwner }), '0');

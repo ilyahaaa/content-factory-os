@@ -1,8 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
-import { contentDatabaseUrl, runSampleJob } from '../lib/production/runner.ts';
+import { contentDatabaseUrl, runSampleJob, sampleProvider } from '../lib/production/runner.ts';
 
 async function main() {
+  const provider = sampleProvider(process.env.CONTENT_GENERATION_PROVIDER);
   const database = new Pool({
     connectionString: contentDatabaseUrl(process.env.CONTENT_RUNNER_DATABASE_URL),
     ssl: { rejectUnauthorized: true, ca: process.env.CONTENT_RUNNER_DATABASE_CA || undefined },
@@ -36,7 +37,7 @@ async function main() {
     do {
       let interval = 0;
       try {
-        const status = await runSampleJob(databaseAdapter);
+        const status = await runSampleJob(databaseAdapter, provider);
         failures = 0;
         if (status !== 'idle') console.log('Sample runner status', status);
         if (!watch && (status === 'failed' || status === 'lease-lost' || status === 'invalid-claim')) process.exitCode = 1;

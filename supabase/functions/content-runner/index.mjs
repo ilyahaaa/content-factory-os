@@ -1,8 +1,10 @@
 import pg from 'npm:pg@8.23.1';
-import { contentDatabaseUrl } from '../../../lib/production/runner.ts';
+import { contentDatabaseUrl, sampleProvider } from '../../../lib/production/runner.ts';
 import { contentRunnerHandler } from './handler.ts';
 
 Deno.serve(contentRunnerHandler(Deno.env.get('CONTENT_RUNNER_TRIGGER_SECRET'), async signal => {
+  sampleProvider(Deno.env.get('CONTENT_GENERATION_PROVIDER'));
+  signal.throwIfAborted();
   const client = new pg.Client({
     connectionString: contentDatabaseUrl(Deno.env.get('CONTENT_RUNNER_DATABASE_URL')),
     ssl: { rejectUnauthorized: true, ca: Deno.env.get('CONTENT_RUNNER_DATABASE_CA') || undefined },

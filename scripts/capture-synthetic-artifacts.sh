@@ -36,6 +36,13 @@ for text in 'Recent jobs' 'Editorial pilot' 'lease expired'; do
   fi
 done
 
+image_url='http://127.0.0.1:38221/stage/carousel?tenant=10000000-0000-0000-0000-000000000001&project=20000000-0000-0000-0000-000000000001&publication=40000000-0000-0000-0000-000000000001'
+test "$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' "$image_url&revision=1&slide=0")" = 404
+test "$(curl --noproxy '*' -sS -b "$scratch/cookies" -o /dev/null -w '%{http_code}' "$image_url&revision=2&slide=0")" = 404
+curl --noproxy '*' -fsS -b "$scratch/cookies" "$image_url&revision=1&slide=0" > "$output/carousel-cover.png"
+curl --noproxy '*' -fsS -b "$scratch/cookies" "$image_url&revision=1&slide=1" > "$output/carousel-slide.png"
+curl --noproxy '*' -fsS -b "$scratch/cookies" "$image_url&revision=1&slide=0&size=story&preview=1" > "$output/story-cover.png"
+
 mkdir -p "$scratch/chrome"
 "$browser" --headless --no-sandbox --disable-gpu --disable-background-networking --no-proxy-server \
   --host-resolver-rules='MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' --user-data-dir="$scratch/chrome" \
@@ -45,25 +52,37 @@ NO_PROXY=127.0.0.1 timeout 30s node tests/fixtures/capture-dashboard.mjs "$scrat
 
 node --input-type=module - "$output" "$scratch" <<'JS'
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { carouselPng, carouselSlides } from './lib/production/carousel.ts';
 
 const [output, scratch] = process.argv.slice(2);
-const slides = carouselSlides('Синтетическая обложка',
+for (const [name, height] of [['carousel-cover', 1080], ['carousel-slide', 1350], ['story-cover', 1920]]) {
+  const png = await readFile(output + '/' + name + '.png');
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, height]);
+}
+const slides = carouselSlides('Synthetic cover',
   'Scene 1 - Opening shot\nScene 2 - Detail and closing caption');
 assert.equal(slides?.length, 2);
-for (const [index, name] of ['cover', 'slide'].entries()) {
-  const image = carouselPng(slides, index);
-  assert.ok(image);
-  const bytes = Buffer.from(await image.arrayBuffer());
-  await writeFile(output + '/carousel-' + name + '.png', bytes);
-  await writeFile(scratch + '/card-' + index + '.png', bytes);
+for (const index of slides.keys()) {
+  const frame = carouselPng(slides, index, { size: 'square' });
+  assert.ok(frame);
+  await writeFile(scratch + '/card-' + index + '.png', Buffer.from(await frame.arrayBuffer()));
 }
 JS
 
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
   ffmpeg -hide_banner -loglevel error -framerate 1 -i "$scratch/card-%d.png" \
-    -vf 'scale=540:540,fps=12,format=yuv420p' -threads 1 -y -c:v libx264 -movflags +faststart -y "$output/storyboard-smoke.mp4"
+    -vf 'scale=540:540,pad=540:960:0:210:color=0x101c29,fps=12,format=yuv420p' -threads 1 -y -c:v libx264 -movflags +faststart -y "$output/storyboard-smoke.mp4"
   ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames:format=duration \
     -of json "$output/storyboard-smoke.mp4" > "$output/storyboard-smoke.json"
+  node --input-type=module - "$output/storyboard-smoke.json" <<'JS'
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const result = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const [video] = result.streams;
+assert.equal(video.codec_name, 'h264');
+assert.deepEqual([video.width, video.height, Number(video.nb_frames)], [540, 960, 24]);
+assert.equal(Number(result.format.duration), 2);
+JS
 fi

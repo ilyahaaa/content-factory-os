@@ -75,7 +75,8 @@ function parseUpdate(raw: unknown, now: number): Update | 'ignore' | undefined {
   if (text.startsWith('/')) {
     const pair = /^\/start ([a-f0-9]{32})$/.exec(text);
     if (pair) return { ...common, kind: 'pair', text: pair[1] };
-    const command = /^(\/(?:new|drafts|plan|status|edit|revise|schedule|help|week|projects|project|updates))(?:\s+([\s\S]*))?$/.exec(text);
+    if (text === '/start') return { ...common, kind: 'command', text };
+    const command = /^(\/(?:new|drafts|plan|status|edit|revise|schedule|help|week|projects|project|updates|settings))(?:\s+([\s\S]*))?$/.exec(text);
     if (!command) return 'ignore';
     if ([...text].length > 2100) return { ...common, kind: 'command', text: command[1] };
     return { ...common, kind: 'command', text: command[2] ? command[1] + ' ' + command[2].trim() : command[1] };

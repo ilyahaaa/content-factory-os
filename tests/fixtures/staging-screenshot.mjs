@@ -1,0 +1,36 @@
+import { createServer } from 'node:http';
+
+const tenant = '10000000-0000-0000-0000-000000000001';
+const project = '20000000-0000-0000-0000-000000000001';
+const user = { id: '30000000-0000-0000-0000-000000000001', aud: 'authenticated', email: 'fixture@example.test',
+  role: 'authenticated', app_metadata: {}, user_metadata: {}, identities: [], created_at: '2026-11-24T00:00:00Z' };
+const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+const base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const jwt = [base64({ alg: 'HS256', typ: 'JWT' }), base64({ sub: user.id, exp: expiresAt, role: 'authenticated' }), 'fixture'].join('.');
+const cookie = 'cfos-stage-session=base64-' + base64({
+  access_token: jwt, refresh_token: 'fixture-refresh', expires_at: expiresAt, user, token_type: 'bearer',
+}) + '; Path=/stage; SameSite=Lax';
+const queue = '/stage?' + new URLSearchParams({ org: tenant, project, view: 'queue' });
+const rows = {
+  tenants: [{ id: tenant, name: 'Synthetic workspace' }],
+  memberships: [{ tenant_id: tenant, role: 'owner' }],
+  projects: [{ id: project, name: 'Editorial pilot', editorial_timezone: 'Europe/Moscow' }],
+  brand_configurations: [{ audience: 'Readers of editorial explainers', voice: 'Plain and evidence-led' }],
+  publications: [], audit_events: [],
+  content_jobs: [
+    { id: '1', format: 'carousel', status: 'queued', attempt: 0, failure: null, publication_id: null },
+    { id: '2', format: 'threads', status: 'completed', attempt: 1, failure: null, publication_id: null },
+    { id: '3', format: 'reels', status: 'failed', attempt: 3, failure: 'lease_expired', publication_id: null },
+  ],
+};
+createServer((request, response) => {
+  const url = new URL(request.url, 'http://127.0.0.1');
+  if (url.pathname === '/fixture-login') {
+    response.writeHead(302, { 'set-cookie': cookie, location: 'http://127.0.0.1:38221' + queue });
+    return response.end();
+  }
+  const table = url.pathname.split('/').at(-1);
+  const row = url.pathname === '/auth/v1/user' ? user : Object.hasOwn(rows, table) ? rows[table] : null;
+  response.writeHead(row ? 200 : 404, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(row ?? { message: 'Fixture route unavailable' }));
+}).listen(38222, '127.0.0.1');

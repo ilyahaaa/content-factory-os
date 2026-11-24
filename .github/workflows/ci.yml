@@ -25,6 +25,16 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:modes
+      - name: Capture synthetic editorial artifacts
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/issue-19-telegram-milestone'
+        run: bash scripts/capture-synthetic-artifacts.sh "$RUNNER_TEMP/cfos-synthetic"
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/issue-19-telegram-milestone'
+        with:
+          name: cfos-synthetic-editorial-artifacts
+          path: ${{ runner.temp }}/cfos-synthetic/
+          if-no-files-found: error
+          retention-days: 14
 
   postgres:
     runs-on: ubuntu-latest

@@ -1,4 +1,4 @@
-import { generateSample, parseLease } from './sample.ts';
+import { generateSample, parseLease, parseLeaseIdentity, type LeaseIdentity } from './sample.ts';
 
 export function contentDatabaseUrl(value: string | undefined) {
   try {
@@ -13,16 +13,22 @@ export function contentDatabaseUrl(value: string | undefined) {
 
 export async function runSampleJob(database: {
   claim(): Promise<unknown>;
-  finish(job: ReturnType<typeof parseLease>, sample: ReturnType<typeof generateSample> | null): Promise<'completed' | 'failed' | null>;
+  finish(job: LeaseIdentity, sample: ReturnType<typeof generateSample> | null): Promise<'completed' | 'failed' | null>;
 }) {
   const claimed = await database.claim();
   if (claimed === null) return 'idle';
-  const job = parseLease(claimed);
+  let identity: LeaseIdentity;
+  try {
+    identity = parseLeaseIdentity(claimed);
+  } catch {
+    // Without an intact fence, only lease expiry can recover the claim.
+    return 'invalid-claim';
+  }
   let sample: ReturnType<typeof generateSample> | null = null;
   try {
-    sample = generateSample(job);
+    sample = generateSample(parseLease(claimed));
   } catch {
     // The database records a terminal validation failure without retaining invalid sample text.
   }
-  return await database.finish(job, sample) ?? 'lease-lost';
+  return await database.finish(identity, sample) ?? 'lease-lost';
 }

@@ -39,8 +39,8 @@ async function main() {
         const status = await runSampleJob(databaseAdapter);
         failures = 0;
         if (status !== 'idle') console.log('Sample runner status', status);
-        if (!watch && (status === 'failed' || status === 'lease-lost')) process.exitCode = 1;
-        if (status === 'idle') interval = 3000;
+        if (!watch && (status === 'failed' || status === 'lease-lost' || status === 'invalid-claim')) process.exitCode = 1;
+        if (status === 'idle' || status === 'invalid-claim') interval = 3000;
       } catch (error) {
         if (!watch) throw error;
         failures = Math.min(failures + 1, 6);

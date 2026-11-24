@@ -20,16 +20,25 @@ psql_in() {
 }
 
 migrations=(supabase/migrations/*.sql)
+stage_migration=supabase/migrations/20261121000000_tenant_workflow.sql
+inbox_migration=supabase/migrations/20261121010000_telegram_inbox.sql
+apply_production_migrations() {
+  for migration in "${migrations[@]}"; do
+    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" ]]; then
+      psql_in "$1" < "$migration"
+    fi
+  done
+}
 apply_migrations() {
   for migration in "${migrations[@]}"; do psql_in "$1" < "$migration"; done
 }
 psql_in cfos_test < tests/db/auth-stub.sql
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'empty|0|0|0' ]]
-psql_in cfos_test < "${migrations[0]}"
+psql_in cfos_test < "$stage_migration"
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'stage_only|7|0|0' ]]
 psql_in cfos_test -c "insert into public.tenants (name) values ('Upgrade fixture')"
 before=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
-psql_in cfos_test < "${migrations[1]}"
+psql_in cfos_test < "$inbox_migration"
 after=$(psql_in cfos_test -At < tests/db/stage-rls-contract.sql)
 [[ "$before" == "$after" ]]
 [[ $(psql_in cfos_test -Atc "select name from public.tenants") == 'Upgrade fixture' ]]
@@ -71,7 +80,7 @@ legacy_contract() {
 }
 legacy_before=$(legacy_contract)
 [[ "$legacy_before" == *'Legacy Telegram idea|new|'*'|sent' ]]
-psql_in cfos_upgrade < "${migrations[2]}"
+apply_production_migrations cfos_upgrade
 psql_in cfos_upgrade < supabase/operators/telegram-worker.sql
 [[ $(legacy_contract) == "$legacy_before" ]]
 [[ $(psql_in cfos_upgrade -Atc "select v.body from public.publication_review_versions v join public.approvals a using (tenant_id, project_id, publication_id, review_revision)") == 'Legacy copy' ]]
@@ -80,7 +89,7 @@ psql_in cfos_upgrade < supabase/production-rollback.sql
 [[ $(psql_in cfos_upgrade -Atc "select body || ':' || status from public.publications") == 'Legacy copy:approved' ]]
 echo 'Populated upgrade and rollback preserved the legacy approval, activated Telegram link, delivered Inbox idea and Stage RLS/ACL contract.'
 
-psql_in cfos_test < "${migrations[2]}"
+apply_production_migrations cfos_test
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'stop_review_schema|7|4|0' ]]
 psql_in cfos_test < tests/db/rls.sql
 psql_in cfos_test < tests/db/telegram.sql

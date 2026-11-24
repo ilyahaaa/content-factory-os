@@ -28,6 +28,13 @@ function uuid(input: unknown) {
   throw new Error('Invalid job identity');
 }
 
+export type LeaseIdentity = Pick<Lease, 'tenant' | 'project' | 'id' | 'lease'>;
+
+export function parseLeaseIdentity(input: unknown): LeaseIdentity {
+  const job = object(input);
+  return { tenant: uuid(job.tenant), project: uuid(job.project), id: uuid(job.id), lease: uuid(job.lease) };
+}
+
 export function parseLease(input: unknown): Lease {
   const job = object(input);
   const config = object(job.config);
@@ -35,7 +42,7 @@ export function parseLease(input: unknown): Lease {
     throw new Error('Unknown pipeline or format');
   }
   return {
-    tenant: uuid(job.tenant), project: uuid(job.project), id: uuid(job.id), lease: uuid(job.lease),
+    ...parseLeaseIdentity(job),
     idea: bounded(job.idea, 2000), version: 1, format: job.format as Format,
     config: { name: bounded(config.name, 100), audience: bounded(config.audience, 1000), voice: bounded(config.voice, 1000) },
   };

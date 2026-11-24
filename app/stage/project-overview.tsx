@@ -37,10 +37,16 @@ export async function ProjectOverview({ repo, scope, view }: {
   if (view === 'calendar') {
     const calendar = await repo.calendar(scope).catch(() => null);
     if (!calendar) return <DataUnavailable />;
-    const { timeZone, from, items } = calendar;
+    const { timeZone, from, items, planned } = calendar;
     return <section className="panel detail-panel" aria-labelledby="stage-calendar">
       <h2 id="stage-calendar">This week</h2>
       <p>Week of <time dateTime={from}>{from}</time> · {timeZone}</p>
+      <h3>Editorial plan</h3>
+      {planned.length ? <ol className="audit stage-events">{planned.map(item => <li key={item.id}>
+        <time dateTime={item.planned_on ?? undefined}>{item.planned_on}</time> · {statusLabels[item.status]} ·{' '}
+        <Link href={stagePath(scope.tenant, scope.project, item.id)} prefetch={false}>{item.title}</Link>
+      </li>)}</ol> : <p>No draft or idea dates in this week’s plan.</p>}
+      <h3>Approved schedule</h3>
       {items.length ? <ol className="audit stage-events">{items.map(item => <li key={item.id}>
         <time dateTime={item.scheduled_on ?? undefined}>{item.scheduled_on}</time> · {statusLabels[item.status]} ·{' '}
         <Link href={stagePath(scope.tenant, scope.project, item.id)} prefetch={false}>{item.title}</Link>

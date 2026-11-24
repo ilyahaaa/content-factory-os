@@ -1,5 +1,5 @@
 import { actions, availableActions, canEdit, channelFor, validDate, type Action } from '../../app/workflow.ts';
-import type { Format, ProjectArgs, PublicationArgs, Role, Scope, ServerPublication } from './database.ts';
+import type { Format, ProjectArgs, PublicationArgs, Role, Scope, ServerPublication, StrategyArgs } from './database.ts';
 
 export type PublicationOperation = Action | 'create' | 'edit' | 'delete';
 export const reviewActions = ['approve', 'reject'] as const;
@@ -74,4 +74,25 @@ export function allowedActions(role: Role, item: ServerPublication) {
 
 export function allowEdit(role: Role, item: ServerPublication) {
   return canEdit(item) && canRun(role, 'edit');
+}
+
+export function strategyInput(scope: Scope, revision: number, form: FormData): StrategyArgs {
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !Number.isSafeInteger(revision) || revision < 1 ||
+      revision >= 2147483647) throw new Error('Reload the strategy before saving.');
+  function text(name: string, max: number, required = false) {
+    const value = form.get(name);
+    if (typeof value !== 'string' || value.length > max || value.includes('\0') || (required && !value.trim())) {
+      throw new Error('Check the strategy fields and their length limits.');
+    }
+    return value.trim();
+  }
+  const source = text('source', 500);
+  if (source && (!/^https:\/\/[a-zA-Z0-9.-]+(?:\/[^\s?#@]*)?$/.test(source) || form.get('sourceReviewed') !== 'on')) {
+    throw new Error('Enter a clean HTTPS source URL and confirm you reviewed it.');
+  }
+  return {
+    p_tenant: scope.tenant, p_project: scope.project, p_revision: revision,
+    p_audience: text('audience', 1000, true), p_voice: text('voice', 1000, true), p_hook: text('hook', 250),
+    p_cta: text('cta', 250), p_evidence_notes: text('evidence', 500), p_reviewed_source_url: source,
+  };
 }

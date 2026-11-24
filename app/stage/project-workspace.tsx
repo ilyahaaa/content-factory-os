@@ -3,13 +3,14 @@ import { carouselPath, carouselSlides } from '../../lib/production/carousel';
 import { manualPrompt } from '../../lib/production/manual';
 import type { stageRepository } from '../../lib/stage/repository';
 import type { Scope } from '../../lib/stage/database';
+import { metricRecommendation } from '../../lib/stage/metrics';
 import { stagePath } from '../../lib/stage/paths';
 import { inboxPath } from '../../lib/telegram/inbox';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
 import { channelFor, statusLabels } from '../workflow';
-import { applyPublication, importManualDraft } from './actions';
-import { CreatePublicationForm, DeletePublicationForm, EditPublicationForm, ManualDraftForm, WorkflowForm } from './forms';
+import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, updateProjectStrategy } from './actions';
+import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, StrategyForm, WorkflowForm } from './forms';
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
@@ -29,8 +30,17 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
       </div>
       {canRun(role, 'create') && <Link href={inboxPath(scope)} className="button secondary" prefetch={false}>Idea Inbox</Link>}
       <details className="audit">
-        <summary>Brand configuration</summary>
-        <dl><dt>Audience</dt><dd>{brand.audience}</dd><dt>Voice</dt><dd>{brand.voice}</dd></dl>
+        <summary>Editorial strategy · revision {brand.strategy_revision}</summary>
+        {role === 'owner' ? <StrategyForm key={brand.strategy_revision}
+          action={updateProjectStrategy.bind(null, scope, brand.strategy_revision)} strategy={brand} />
+          : <dl><dt>Audience</dt><dd>{brand.audience}</dd><dt>Voice</dt><dd>{brand.voice}</dd>
+            {brand.hook && <><dt>Preferred hook</dt><dd>{brand.hook}</dd></>}
+            {brand.cta && <><dt>Call to action</dt><dd>{brand.cta}</dd></>}</dl>}
+        {role === 'owner' && <a className="button secondary"
+          href={'/stage/project-template?' + new URLSearchParams({ tenant, project })} download>Download project starter JSON</a>}
+        {brand.reviewed_source_url && <p>Owner-reviewed project reference · {brand.reviewed_source_url}
+          {brand.reviewed_source_at && <> · <time dateTime={brand.reviewed_source_at}>{brand.reviewed_source_at.slice(0, 10)}</time></>}
+        </p>}
       </details>
       {canRun(role, 'create') && <details className="audit">
         <summary>New publication</summary>
@@ -54,6 +64,8 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           <h2>{selected.title}</h2>
           <p className="stage-hint">{statusLabels[selected.status]} · Revision {selected.revision}
             {selected.scheduled_on ? <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></> : null}</p>
+          {editable && <EditorialIntentForm
+            action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />}
           {editable && <EditPublicationForm action={action} item={selected} />}
           {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualPrompt(manual, selected, brand)} />}
           <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
@@ -69,6 +81,15 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           {(selected.status === 'approved' || selected.status === 'scheduled') && <a className="button secondary"
             href={'/stage/export?' + new URLSearchParams({ tenant, project, publication: selected.id,
               revision: String(selected.revision) })} download>Download approved copy as JSON</a>}
+          {selected.status === 'published' && <details className="audit">
+            <summary>Publication metrics</summary>
+            <p>{metricRecommendation(workspace.metrics)}</p>
+            {workspace.metrics.length > 0 && <ul>{workspace.metrics.map(row => <li key={row.measured_on}>
+              <time dateTime={row.measured_on}>{row.measured_on}</time> · {row.views} views · {row.reactions} reactions ·{' '}
+              {row.comments} comments · {row.shares} shares
+            </li>)}</ul>}
+            {role !== 'reviewer' && <MetricsImportForm action={importPublicationMetrics.bind(null, scope, selected.id)} />}
+          </details>}
           <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />
           {editable && <DeletePublicationForm action={action} item={selected} />}
         </div> : <p className="empty">Select a publication to open its editor.</p>}

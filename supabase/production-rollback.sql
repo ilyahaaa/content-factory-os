@@ -1,5 +1,38 @@
 begin;
 
+do $$
+begin
+  if exists (select from pg_catalog.pg_attribute where attrelid = 'public.telegram_connections'::regclass
+      and attname = 'selected_at' and not attisdropped)
+    and exists (select 1 from public.telegram_connections where activated_at is not null and revoked_at is null
+      group by bot_id, telegram_user_id, telegram_chat_id having count(*) > 1) then
+    raise exception 'Resolve multi-project pairings before downgrading Telegram routing.';
+  end if;
+end;
+$$;
+drop index if exists public.telegram_selected_identity;
+drop index if exists public.telegram_active_project_identity;
+create unique index if not exists telegram_active_identity on public.telegram_connections
+  (bot_id, telegram_user_id, telegram_chat_id) where activated_at is not null and revoked_at is null;
+alter table public.telegram_connections drop column if exists selected_at, drop column if exists selected_update;
+
+drop function if exists public.cfos_import_publication_metrics(uuid, uuid, uuid, date, integer, integer, integer, integer);
+drop table if exists public.publication_metrics;
+
+drop function if exists public.cfos_export_project_template(uuid, uuid);
+drop function if exists public.cfos_import_project_template(uuid, jsonb);
+drop table if exists cfos_private.project_template_imports;
+
+drop function if exists public.cfos_set_editorial_intent(uuid, uuid, uuid, integer, date);
+alter table public.publications drop column if exists planned_on;
+
+drop trigger if exists snapshot_job_strategy on public.content_jobs;
+drop function if exists cfos_private.snapshot_job_strategy();
+drop function if exists public.cfos_update_project_strategy(uuid, uuid, integer, text, text, text, text, text, text);
+alter table public.brand_configurations drop column if exists strategy_revision, drop column if exists hook,
+  drop column if exists cta, drop column if exists evidence_notes, drop column if exists reviewed_source_url,
+  drop column if exists reviewed_source_at, drop column if exists reviewed_source_by;
+
 drop function if exists public.cfos_approved_export(uuid, uuid, uuid, integer);
 
 drop function if exists public.cfos_content_edge_reserve();
@@ -214,6 +247,7 @@ drop function public.cfos_content_claim();
 drop trigger clear_telegram_reply on public.telegram_deliveries;
 drop function cfos_private.clear_telegram_reply();
 drop function cfos_private.telegram_command(public.telegram_connections, bigint, bigint, timestamptz, text);
+drop function if exists cfos_private.telegram_calendar_command(public.telegram_connections, bigint, bigint, timestamptz, text);
 drop function if exists cfos_private.telegram_editorial_command(public.telegram_connections, bigint, bigint, timestamptz, text);
 drop function public.cfos_telegram_request_actor_link(uuid, uuid, bigint, bigint, bigint, uuid);
 drop function cfos_private.apply_publication_as(uuid, uuid, uuid, text, uuid, integer, text, text, text, text, text, date);

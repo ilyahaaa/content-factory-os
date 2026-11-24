@@ -3,8 +3,8 @@ import { redirect } from 'next/navigation';
 import { stageSession } from '../../lib/stage/session';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
 import { isUuid } from '../../lib/stage/validation';
-import { createProject, signOut } from './actions';
-import { ProjectForm, SignOutForm } from './forms';
+import { createProject, importProjectTemplate, signOut } from './actions';
+import { ProjectForm, ProjectTemplateForm, SignOutForm } from './forms';
 import { StageUnavailable } from './status';
 import { ProjectNavigation, ProjectOverview } from './project-overview';
 import { ProjectWorkspace } from './project-workspace';
@@ -84,6 +84,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
       {tenant?.role === 'owner' && !workspace && <section className="panel detail-panel settings-panel">
         <h2>Set up a project in {tenant.name}</h2>
         <ProjectForm key={tenant.id} action={createProject.bind(null, tenant.id)} />
+        <ProjectTemplateForm action={importProjectTemplate.bind(null, tenant.id)} />
       </section>}
       {workspace && scope && <>
         <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />

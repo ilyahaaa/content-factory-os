@@ -22,3 +22,28 @@ test('manual export and canonical import bind project, format and revision', () 
   assert.equal(manualImportState(binding, { ...entry, revision: 8 }, imported), 'stale');
   assert.equal(manualImportState(binding, { ...entry, ...imported, revision: 9 }, imported), 'stale');
 });
+
+test('manual ChatGPT prompt uses the format-specific brief and reviewed project reference', () => {
+  const draft = { ...entry, format: 'Reels storyboard' as const };
+  const prompt = JSON.parse(manualPrompt({ ...binding, format: draft.format }, draft, {
+    audience: 'Readers', voice: 'Plain', hook: 'Start with why', cta: 'Reply with examples',
+    reviewed_source_url: 'https://evidence.example.test/report',
+  }));
+  assert.ok(prompt.instructions.some((instruction: string) => instruction.includes('timed shot list')));
+  assert.equal(prompt.input.preferredHook, 'Start with why');
+  assert.equal(prompt.input.reviewedProjectReference, 'https://evidence.example.test/report');
+});
+
+test('manual import records unverified claims and permits only clean candidate HTTPS links', () => {
+  const raw = { ...output, unverifiedClaims: ['Estimate needs a date'],
+    candidateSources: ['https://evidence.example.test/report'] };
+  const imported = parseManualImport(binding, JSON.stringify(raw));
+  assert.match(imported.body, /\[Unverified claim\] Estimate needs a date/);
+  assert.match(imported.body, /\[Unverified reference\] https:\/\/evidence.example.test\/report/);
+  assert.throws(() => parseManualImport(binding, JSON.stringify({
+    ...raw, candidateSources: ['https://user:secret@evidence.example.test/report'],
+  })));
+  const { unverifiedClaims, candidateSources, ...legacy } = raw;
+  assert.equal(unverifiedClaims.length + candidateSources.length, 2);
+  assert.match(parseManualImport(binding, JSON.stringify({ ...legacy, version: 1 })).body, /New text/);
+});

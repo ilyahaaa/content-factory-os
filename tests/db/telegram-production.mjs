@@ -107,6 +107,16 @@ assert.equal((await incoming(801, '/new Unscoped', ++update, 'cfos_unscoped_test
 assert.equal(replies.length, prev);
 assert.match((await command(802, '/new Invalid reviewer input')).text, /Only an Owner or Editor/);
 
+const setStrategy = (revision, hook, actor = owner) => sql(`
+  select cfos_update_project_strategy(:'tenant', :'project', :'revision', 'Intended audience',
+    'Evidence-led voice', :'hook', 'Tell us your example', 'Check dates and units', 'https://evidence.example.test/report');`,
+  { ...scope, revision, hook }, { actor });
+assert.throws(() => setStrategy(1, 'Editor override', editor), /Operation is unavailable/);
+assert.throws(() => setStrategy(1, 'Foreign override', otherOwner), /Operation is unavailable/);
+assert.equal(setStrategy(1, 'Opening hook at enqueue'), '2');
+assert.throws(() => setStrategy(1, 'Stale override'), /strategy changed/);
+assert.equal(sql("select reviewed_source_by = :'owner' and reviewed_source_at is not null from brand_configurations where project_id = :'project';", scope), 't');
+
 const ideaUpdate = ++update;
 retry = true;
 assert.equal((await incoming(801, '/new carousel\nSynthetic price comparison', ideaUpdate)).status, 503);
@@ -127,6 +137,8 @@ assert.throws(() => sql('select id from content_jobs;', {}, { login: 'cfos_teleg
 assert.throws(() => sql('select id from publications;', {}, { login: 'cfos_content_test' }), /permission denied/);
 assert.throws(() => sql('select cfos_content_claim();', {}, { actor: owner }), /permission denied/);
 
+assert.equal(setStrategy(2, 'Hook changed after enqueue'), '3');
+assert.equal(sql("select config->>'hook' from content_jobs where id = :'job';", { job }), 'Opening hook at enqueue');
 const worker = { login: 'cfos_content_test' };
 const reserveQuota = 'select cfos_content_edge_reserve();';
 assert.throws(() => sql(reserveQuota, {}, { actor: owner }), /permission denied/);
@@ -173,6 +185,11 @@ const result = await runSampleJob({
   async finish(newJob, sample) {
     assert.notEqual(newJob.lease, lease.lease);
     assert.equal(sample.copy.parts.length, 5);
+    assert.match(sample.body, /Opening hook at enqueue/);
+    assert.doesNotMatch(sample.body, /Hook changed after enqueue/);
+    assert.match(sample.body, /Tell us your example/);
+    assert.match(sample.body, /relevance still to verify/);
+
     const params = { project, job, lease: newJob.lease, stale: lease.lease, sample: JSON.stringify(sample) };
     assert.equal(sql("select cfos_content_finish(:'tenant', :'project', :'job', :'stale', :'sample');", params, worker), '');
     assert.equal(sql("select cfos_content_finish(:'otherTenant', :'project', :'job', :'lease', :'sample');", params, worker), '');
@@ -282,6 +299,98 @@ assert.equal(exportAt(4, owner, { publication: returned }), '');
 assert.equal(sql("select decision from approvals where publication_id = :'returned';",
   { returned }, { actor: owner }), 'rejected');
 
+ageReceipts();
+assert.match((await command(801, '/updates')).text, /completed.*\/status/s);
+assert.match((await command(802, '/updates')).text, /No finished jobs/);
+assert.doesNotMatch((await command(803, '/updates')).text, new RegExp(job));
+
+const chooser = 805;
+assert.match((await command(chooser, '/start ' + createLink(chooser, owner))).text, /confirmed/);
+assert.match((await command(chooser, '/start ' + createLink(chooser, owner, secondProject))).text, /confirmed/);
+const foreignPair = createLink(chooser, otherOwner, otherProject, otherTenant, otherOwner);
+const beforeForeignPair = replies.length;
+assert.equal((await incoming(chooser, '/start ' + foreignPair, ++update)).status, 200);
+assert.equal(replies.length, beforeForeignPair);
+const listed = await command(chooser, '/projects');
+assert.match(listed.text, /Pilot A \(selected\)/);
+assert.match(listed.text, /Pilot A2/);
+assert.doesNotMatch(listed.text, /Pilot B/);
+assert.match((await command(chooser, '/project ' + otherProject)).text, /unavailable/);
+const oldButton = button(await command(chooser, '/drafts ' + returned), 'Request review');
+const staleUpdate = ++update;
+const switchUpdate = ++update;
+assert.equal((await incoming(chooser, '/project ' + secondProject, switchUpdate)).status, 200);
+assert.match(replies.at(-1).text, /Selected project: Pilot A2/);
+const afterSwitch = replies.length;
+assert.equal((await incoming(chooser, '/project ' + project, staleUpdate)).status, 200);
+assert.equal((await incoming(chooser, '/project ' + project, switchUpdate)).status, 200);
+assert.equal(replies.length, afterSwitch);
+assert.match((await command(chooser, '/drafts ' + returned)).text, /Draft unavailable/);
+assert.match((await command(chooser, '/status ' + job)).text, /Job unavailable/);
+assert.match((await click(chooser, oldButton)).text, /button is unavailable/);
+assert.match((await command(chooser, '/project ' + project)).text, /Selected project: Pilot A$/);
+assert.match((await click(chooser, oldButton)).text, /button is unavailable/);
+const selectedLink = sql("select id from telegram_connections where telegram_user_id = :'chooser' and selected_at is not null;",
+  { chooser });
+assert.equal(sql("select cfos_telegram_revoke_link(:'tenant', :'project', :'selectedLink');",
+  { ...item, selectedLink }, { actor: owner }), 't');
+const afterChooserRevocation = replies.length;
+assert.equal((await incoming(chooser, '/new Must not fall through to another project', ++update)).status, 200);
+assert.equal(replies.length, afterChooserRevocation);
+assert.match((await command(chooser, '/projects')).text, /Pilot A2/);
+assert.match((await command(chooser, '/project ' + secondProject)).text, /Selected project: Pilot A2/);
+
+const planIntent = (revision, day, actor = editor, projectId = project) => sql(
+  "select cfos_set_editorial_intent(:'tenant', :'projectId', :'returned', :'revision', nullif(:'day','')::date);",
+  { returned, projectId, revision, day }, { actor });
+assert.throws(() => planIntent(4, '2035-01-01', reviewer), /Operation is unavailable/);
+assert.throws(() => planIntent(4, '2035-01-01', otherOwner), /Operation is unavailable/);
+assert.throws(() => planIntent(4, '2035-01-01', editor, secondProject), /Publication unavailable/);
+assert.equal(planIntent(4, '2035-01-01'), '5');
+assert.equal(planIntent(5, '2035-01-01'), '5');
+assert.throws(() => planIntent(4, '2035-01-03'), /publication changed/);
+assert.equal(sql("select planned_on || ':' || status || ':' || (scheduled_on is null) from publications where id = :'returned';",
+  { returned }, { actor: owner }), '2035-01-01:draft:true');
+assert.equal(exportAt(5, owner, { publication: returned }), '');
+assert.equal(planIntent(5, ''), '6');
+const exportStarter = (actor) => sql(
+  "select cfos_export_project_template(:'tenant', :'project');", scope, { actor });
+assert.equal(exportStarter(editor), '');
+assert.equal(exportStarter(otherOwner), '');
+const starter = exportStarter(owner);
+assert.equal(JSON.parse(starter).strategy.hook, 'Hook changed after enqueue');
+assert.equal(JSON.parse(starter).strategy.reviewedSourceUrl, undefined);
+const importStarter = (manifest, org = tenant, actor = owner) => sql(
+  "select cfos_import_project_template(:'org', :'manifest');", { manifest, org }, { actor });
+assert.throws(() => importStarter(starter, tenant, editor), /Operation is unavailable/);
+assert.throws(() => importStarter(starter, otherTenant, owner), /Operation is unavailable/);
+assert.throws(() => importStarter(JSON.stringify({ ...JSON.parse(starter), tenant: otherTenant })), /Invalid project starter/);
+const copied = importStarter(starter);
+assert.notEqual(copied, project);
+assert.equal(importStarter(starter), copied);
+assert.notEqual(importStarter(starter, otherTenant, otherOwner), copied);
+assert.equal(sql("select hook || ':' || reviewed_source_url from brand_configurations where project_id = :'copied';",
+  { copied }, { actor: owner }), 'Hook changed after enqueue:');
+
+const measurementDay = sql('select current_date;');
+const importMetrics = (count, actor = editor, projectId = project) => sql(
+  "select cfos_import_publication_metrics(:'tenant', :'projectId', :'publication', :'day', 120, :'count', 2, 1);",
+  { publication, projectId, day: measurementDay, count }, { actor });
+assert.throws(() => importMetrics(12), /Published item unavailable/);
+sql("select cfos_apply_publication(:'tenant', :'project', 'publish', :'publication', 9);",
+  { publication, project }, { actor: editor });
+assert.throws(() => importMetrics(12, reviewer), /Operation is unavailable/);
+assert.throws(() => importMetrics(12, otherOwner), /Operation is unavailable/);
+assert.throws(() => importMetrics(12, editor, secondProject), /Published item unavailable/);
+assert.throws(() => importMetrics(121), /check constraint/);
+assert.equal(importMetrics(12), 't');
+assert.equal(importMetrics(12), 't');
+assert.throws(() => importMetrics(13), /Different metrics/);
+assert.equal(sql("select reactions from publication_metrics where publication_id = :'publication';",
+  { publication }, { actor: owner }), '12');
+assert.equal(sql("select count(publication_id) from publication_metrics;", {}, { actor: otherOwner }), '0');
+assert.throws(() => sql("select recorded_by from publication_metrics;", {}, { actor: owner }), /permission denied/);
+
 // The per-connection pilot limit remains in force. Age receipts for later smoke steps.
 ageReceipts();
 assert.match((await command(803, '/new reels Other tenant topic')).text, /queued/);
@@ -314,4 +423,4 @@ assert.equal(await runSampleJob({
 }), 'failed');
 assert.equal(sql("select failure from content_jobs where failure = 'access_revoked';"), 'access_revoked');
 
-console.log('Mock Telegram → Inbox → PostgreSQL retry/backoff/recovery → sample draft → immutable review → rejection or approval → scheduling passed with two tenants.');
+console.log('Mock Telegram → Inbox → PostgreSQL retry/backoff/recovery → sample draft → immutable review → rejection or approval → scheduling, project selection, strategy, starter import and daily metrics passed with two tenants.');

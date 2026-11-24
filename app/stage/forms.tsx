@@ -2,7 +2,7 @@
 
 import { useActionState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
-import type { ServerPublication } from '../../lib/stage/database';
+import type { ProjectStrategy, ServerPublication } from '../../lib/stage/database';
 import { formats, type Action } from '../workflow';
 
 export type FormState = { error?: string; message?: string; values?: Record<string, string> };
@@ -139,4 +139,45 @@ export function ManualDraftForm({ action, prompt }: { action: ActionHandler; pro
       <Submit secondary>Import draft revision</Submit>
     </>}</StageForm>
   </details>;
+}
+
+export function StrategyForm({ action, strategy }: { action: ActionHandler; strategy: ProjectStrategy }) {
+  return <StageForm action={action}>{() => <>
+    <label className="field">Audience<textarea name="audience" rows={2} required maxLength={1000} defaultValue={strategy.audience} /></label>
+    <label className="field">Editorial voice<textarea name="voice" rows={2} required maxLength={1000} defaultValue={strategy.voice} /></label>
+    <label className="field">Preferred hook<input name="hook" maxLength={250} defaultValue={strategy.hook} /></label>
+    <label className="field">Call to action<input name="cta" maxLength={250} defaultValue={strategy.cta} /></label>
+    <label className="field">Evidence and fact-check notes<textarea name="evidence" rows={2}
+      maxLength={500} defaultValue={strategy.evidence_notes} /></label>
+    <label className="field">Reviewed project reference<input name="source" type="url" maxLength={500}
+      defaultValue={strategy.reviewed_source_url} /></label>
+    <label><input name="sourceReviewed" type="checkbox" /> I checked this reference and may share its URL</label>
+    <Submit secondary>Save strategy</Submit>
+  </>}</StageForm>;
+}
+
+export function EditorialIntentForm({ action, day }: { action: ActionHandler; day?: string | null }) {
+  return <StageForm action={action}>{() => <>
+    <label className="field">Editorial plan date<input type="date" name="plannedDate" defaultValue={day ?? ''} /></label>
+    <Submit secondary>Save plan date</Submit>
+  </>}</StageForm>;
+}
+
+export function ProjectTemplateForm({ action }: { action: ActionHandler }) {
+  return <details className="audit">
+    <summary>Import a project starter template</summary>
+    <p>Paste a starter JSON file. Import creates a project from its name and editorial strategy.</p>
+    <StageForm action={action}>{() => <>
+      <label className="field">Project template JSON<textarea name="template" rows={5} maxLength={16000} required /></label>
+      <Submit secondary>Import project template</Submit>
+    </>}</StageForm>
+  </details>;
+}
+
+export function MetricsImportForm({ action }: { action: ActionHandler }) {
+  return <StageForm action={action}>{() => <>
+    <label className="field">Daily metrics JSON<textarea name="metrics" maxLength={1024} rows={4} required
+      placeholder='{"date":"2026-01-01","views":125,"reactions":12,"comments":2,"shares":1}' /></label>
+    <Submit secondary>Import daily metrics</Submit>
+  </>}</StageForm>;
 }

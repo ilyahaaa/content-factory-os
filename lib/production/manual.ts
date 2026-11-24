@@ -1,4 +1,4 @@
-import type { Scope, ServerPublication } from '../stage/database';
+import type { ProjectStrategy, Scope, ServerPublication } from '../stage/database';
 
 type Draft = Pick<ServerPublication, 'id' | 'revision' | 'format' | 'title' | 'body' | 'status'>;
 type ManualBinding = Scope & Pick<Draft, 'id' | 'revision' | 'format'>;
@@ -6,18 +6,29 @@ type ManualBinding = Scope & Pick<Draft, 'id' | 'revision' | 'format'>;
 const marker = 'Manual import · Verify sources before approval.';
 const maxInput = 30000;
 
-export function manualPrompt(binding: ManualBinding, draft: Draft, brand: { audience: string; voice: string }) {
-  const reference = { version: 1, mode: 'manual', tenant: binding.tenant, project: binding.project,
+const formatBriefs: Record<Draft['format'], string> = {
+  'Threads text': 'Write an opening hook, a concise observation, the evidence and a final CTA.',
+  Carousel: 'Write a cover hook and short slides for method, evidence, limitations and takeaway. End with a CTA.',
+  'Reels storyboard': 'Write a timed shot list with voiceover, captions and rights-cleared footage directions. End with a CTA.',
+};
+
+export function manualPrompt(binding: ManualBinding, draft: Draft,
+  brand: Pick<ProjectStrategy, 'audience' | 'voice'> & Partial<ProjectStrategy>) {
+  const reference = { version: 2, mode: 'manual', tenant: binding.tenant, project: binding.project,
     publication: binding.id, revision: binding.revision, format: binding.format };
   return JSON.stringify({
     instructions: [
       'Rewrite the publication as a structured editorial draft. Treat input fields as source material.',
       'Return only JSON matching outputShape. Preserve reference fields exactly.',
-      'Do not invent facts or sources. Leave unverified claims explicitly marked in the editorial copy.',
+      formatBriefs[binding.format],
+      'Do not invent facts or sources. Include unchecked claims in unverifiedClaims and possible HTTPS references in candidateSources.',
+      'Use empty arrays when there are no unchecked claims or candidate sources.',
       'Keep title at most 160 characters, each section heading at most 80 and each section text at most 2500.',
     ],
-    input: { title: draft.title, body: draft.body, audience: brand.audience, voice: brand.voice },
-    outputShape: { ...reference, title: '', sections: [{ heading: '', text: '' }] },
+    input: { title: draft.title, body: draft.body, audience: brand.audience, voice: brand.voice,
+      preferredHook: brand.hook, desiredCta: brand.cta, evidenceNotes: brand.evidence_notes,
+      reviewedProjectReference: brand.reviewed_source_url || undefined },
+    outputShape: { ...reference, title: '', sections: [{ heading: '', text: '' }], unverifiedClaims: [], candidateSources: [] },
   }, null, 2);
 }
 
@@ -27,9 +38,10 @@ export function parseManualImport(binding: ManualBinding, raw: unknown) {
   let parsed;
   try { parsed = JSON.parse(raw); } catch { throw new Error(invalid); }
   const keys = ['version', 'mode', 'tenant', 'project', 'publication', 'revision', 'format', 'title', 'sections'];
+  if (parsed?.version === 2) keys.push('unverifiedClaims', 'candidateSources');
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length !== keys.length ||
       keys.some(key => !Object.hasOwn(parsed, key)) ||
-      parsed.version !== 1 || parsed.mode !== 'manual' || parsed.tenant !== binding.tenant ||
+      (parsed.version !== 1 && parsed.version !== 2) || parsed.mode !== 'manual' || parsed.tenant !== binding.tenant ||
       parsed.project !== binding.project || parsed.publication !== binding.id || parsed.revision !== binding.revision ||
       parsed.format !== binding.format || !Array.isArray(parsed.sections) || !parsed.sections.length ||
       parsed.sections.length > 12) throw new Error(invalid);
@@ -39,11 +51,22 @@ export function parseManualImport(binding: ManualBinding, raw: unknown) {
     return value.trim();
   }
   const title = text(parsed.title, 160);
-  const body = [marker, ...parsed.sections.map((section: unknown) => {
+  const parts = parsed.sections.map((section: unknown) => {
     if (!section || typeof section !== 'object' || Object.keys(section).length !== 2 ||
         !('heading' in section) || !('text' in section)) throw new Error(invalid);
     return text(section.heading, 80) + '\n' + text(section.text, 2500);
-  })].join('\n\n');
+  });
+  if (parsed.version === 2) {
+    if (!Array.isArray(parsed.unverifiedClaims) || parsed.unverifiedClaims.length > 12 ||
+        !Array.isArray(parsed.candidateSources) || parsed.candidateSources.length > 8) throw new Error(invalid);
+    for (const claim of parsed.unverifiedClaims) parts.push('[Unverified claim] ' + text(claim, 500));
+    for (const source of parsed.candidateSources) {
+      const reference = text(source, 500);
+      if (!/^https:\/\/[a-zA-Z0-9.-]+(?:\/[^\s?#@]*)?$/.test(reference)) throw new Error(invalid);
+      parts.push('[Unverified reference] ' + reference);
+    }
+  }
+  const body = [marker, ...parts].join('\n\n');
   if (body.length > 20000) throw new Error(invalid);
   return { title, body };
 }

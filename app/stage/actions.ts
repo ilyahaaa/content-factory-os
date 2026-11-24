@@ -3,10 +3,13 @@
 import { redirect } from 'next/navigation';
 import { manualImportState, parseManualImport } from '../../lib/production/manual';
 import type { Scope } from '../../lib/stage/database';
+import { parseDailyMetrics } from '../../lib/stage/metrics';
+import { parseProjectTemplate } from '../../lib/stage/project-template';
 import { stagePath } from '../../lib/stage/paths';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
 import { requestClient, stageSession } from '../../lib/stage/session';
-import { projectInput, publicationInput } from '../../lib/stage/validation';
+import { isUuid, projectInput, publicationInput, strategyInput } from '../../lib/stage/validation';
+import { validDate } from '../workflow';
 import type { FormState } from './forms';
 
 const unavailable = { error: 'The workspace service is unavailable. Try again shortly.' };
@@ -135,4 +138,58 @@ export async function importManualDraft(binding: Parameters<typeof parseManualIm
     return actionError(error);
   }
   redirect(stagePath(scope.tenant, scope.project, binding.id));
+}
+
+export async function updateProjectStrategy(scope: Scope, revision: number, _state: FormState,
+  form: FormData): Promise<FormState> {
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  let args;
+  try { args = strategyInput(scope, revision, form); }
+  catch (error) { return { error: error instanceof Error ? error.message : unavailable.error }; }
+  try { await repo.updateStrategy(args); }
+  catch (error) { return actionError(error); }
+  redirect(stagePath(scope.tenant, scope.project));
+}
+
+export async function setEditorialIntent(scope: Scope, publication: string, revision: number,
+  _state: FormState, form: FormData): Promise<FormState> {
+  const day = form.get('plannedDate');
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !isUuid(publication) ||
+      !Number.isSafeInteger(revision) || revision < 1 || revision >= 2147483647 ||
+      (day !== '' && (typeof day !== 'string' || !validDate(day)))) return { error: 'Enter a valid editorial plan date.' };
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  try { await repo.setEditorialIntent(scope, publication, revision, day || null); }
+  catch (error) { return actionError(error); }
+  redirect(stagePath(scope.tenant, scope.project, publication));
+}
+
+export async function importProjectTemplate(tenant: string, _state: FormState, form: FormData): Promise<FormState> {
+  if (!isUuid(tenant)) return { error: 'Choose an organization before importing.' };
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  let template;
+  try { template = parseProjectTemplate(form.get('template')); }
+  catch (error) { return { error: error instanceof Error ? error.message : unavailable.error }; }
+  let project: string;
+  try { project = await repo.importProjectTemplate(tenant, template); }
+  catch (error) { return actionError(error); }
+  redirect(stagePath(tenant, project));
+}
+
+export async function importPublicationMetrics(scope: Scope, publication: string, _state: FormState,
+  form: FormData): Promise<FormState> {
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !isUuid(publication)) return { error: 'Choose a publication.' };
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  let daily;
+  try { daily = parseDailyMetrics(form.get('metrics')); }
+  catch (error) { return { error: error instanceof Error ? error.message : unavailable.error }; }
+  try { await repo.importMetrics(scope, publication, daily); }
+  catch (error) {
+    if (error instanceof RepositoryError && error.code === 'conflict') return { error: 'Different metrics already exist for that date.' };
+    return actionError(error);
+  }
+  redirect(stagePath(scope.tenant, scope.project, publication));
 }

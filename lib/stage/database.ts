@@ -1,3 +1,5 @@
+import type { DailyMetrics } from './metrics';
+import type { ProjectTemplate } from './project-template';
 import type { formats, Status } from '../../app/workflow.ts';
 
 export type Role = 'owner' | 'editor' | 'reviewer';
@@ -7,10 +9,18 @@ export type Scope = { tenant: string; project: string };
 type Tenant = { id: string; name: string };
 type Membership = { tenant_id: string; user_id: string; role: Role };
 type Project = { tenant_id: string; id: string; name: string; editorial_timezone: string };
-type Brand = { tenant_id: string; project_id: string; audience: string; voice: string };
+export type ProjectStrategy = {
+  audience: string; voice: string; strategy_revision: number; hook: string; cta: string;
+  evidence_notes: string; reviewed_source_url: string; reviewed_source_at: string | null;
+};
+type Brand = { tenant_id: string; project_id: string } & ProjectStrategy;
+export type StrategyArgs = {
+  p_tenant: string; p_project: string; p_revision: number; p_audience: string; p_voice: string;
+  p_hook: string; p_cta: string; p_evidence_notes: string; p_reviewed_source_url: string;
+};
 export type ServerPublication = {
   tenant_id: string; project_id: string; id: string; title: string; body: string;
-  format: Format; status: Status; revision: number; scheduled_on: string | null;
+  format: Format; status: Status; revision: number; planned_on?: string | null; scheduled_on: string | null;
   deleted_at: string | null; updated_at: string;
 };
 type Audit = {
@@ -50,6 +60,7 @@ export type Database = {
       brand_configurations: ReadOnlyTable<Brand>;
       publications: ReadOnlyTable<ServerPublication>;
       audit_events: ReadOnlyTable<Audit>;
+      publication_metrics: ReadOnlyTable<DailyMetrics & { tenant_id: string; project_id: string; publication_id: string }>;
       content_jobs: ReadOnlyTable<{
         id: string; tenant_id: string; project_id: string; format: string; status: string;
         attempt: number; failure: string | null; publication_id: string | null; created_at: string;
@@ -72,6 +83,15 @@ export type Database = {
       cfos_telegram_revoke_link: {
         Args: { p_tenant: string; p_project: string; p_link: string }; Returns: boolean;
       };
+      cfos_import_publication_metrics: { Args: { p_tenant: string; p_project: string; p_publication: string;
+        p_day: string; p_views: number; p_reactions: number; p_comments: number; p_shares: number }; Returns: boolean };
+      cfos_import_project_template: { Args: { p_tenant: string; p_template: ProjectTemplate }; Returns: string };
+      cfos_export_project_template: { Args: { p_tenant: string; p_project: string }; Returns: ProjectTemplate | null };
+      cfos_set_editorial_intent: {
+        Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number; p_day: string | null };
+        Returns: number;
+      };
+      cfos_update_project_strategy: { Args: StrategyArgs; Returns: number };
       cfos_approved_export: {
         Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number };
         Returns: {

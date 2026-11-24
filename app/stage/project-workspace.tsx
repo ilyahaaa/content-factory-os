@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { carouselPath, carouselSlides } from '../../lib/production/carousel';
 import { manualPrompt } from '../../lib/production/manual';
 import type { stageRepository } from '../../lib/stage/repository';
 import type { Scope } from '../../lib/stage/database';
@@ -19,6 +20,7 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
   const editable = selected && allowEdit(role, selected);
   const manual = editable && selected.status === 'draft'
     ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
+  const carousel = selected?.format === 'Carousel' ? carouselSlides(selected.title, selected.body) : null;
   return <>
     <section className="panel detail-panel stage-project">
       <div className="section-heading">
@@ -55,7 +57,18 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           {editable && <EditPublicationForm action={action} item={selected} />}
           {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualPrompt(manual, selected, brand)} />}
           <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
+          {selected.format === 'Carousel' && <details className="audit">
+            <summary>Download carousel images</summary>
+            {carousel ? <ul>{carousel.map((_, index) => <li key={index}>
+              <a href={carouselPath(scope, selected.id, selected.revision, index)} download>
+                {index === 0 ? 'Cover PNG' : `Slide ${index} PNG`}
+              </a>
+            </li>)}</ul> : <p>The copy exceeds the layout limit or uses unsupported characters. Review the text before rendering.</p>}
+          </details>}
           <p className="stage-hint">Channel · {channelFor(selected.format)}</p>
+          {(selected.status === 'approved' || selected.status === 'scheduled') && <a className="button secondary"
+            href={'/stage/export?' + new URLSearchParams({ tenant, project, publication: selected.id,
+              revision: String(selected.revision) })} download>Download approved copy as JSON</a>}
           <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />
           {editable && <DeletePublicationForm action={action} item={selected} />}
         </div> : <p className="empty">Select a publication to open its editor.</p>}

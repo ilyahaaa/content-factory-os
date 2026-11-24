@@ -26,6 +26,9 @@ Deno.serve(contentRunnerHandler(Deno.env.get('CONTENT_RUNNER_TRIGGER_SECRET'), a
         signal.removeEventListener('abort', abort);
         return close();
       },
+      async reserve() {
+        return (await query('select public.cfos_content_edge_reserve() as allowed')).rows[0].allowed === true;
+      },
       database: {
         async claim() {
           return (await query('select public.cfos_content_claim() as value')).rows[0].value;

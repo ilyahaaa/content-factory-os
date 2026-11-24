@@ -68,6 +68,13 @@ export type Database = {
       cfos_telegram_revoke_link: {
         Args: { p_tenant: string; p_project: string; p_link: string }; Returns: boolean;
       };
+      cfos_approved_export: {
+        Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number };
+        Returns: {
+          schemaVersion: number; mode: 'manual'; idempotencyKey: string; tenant: string; project: string;
+          publication: string; reviewRevision: number; title: string; body: string; format: Format;
+        } | null;
+      };
       cfos_telegram_triage: {
         Args: { p_tenant: string; p_project: string; p_idea: string; p_action: 'dismiss' | 'convert'; p_format?: Format };
         Returns: string | null;

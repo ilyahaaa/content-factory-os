@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { runSampleJob } from '../../lib/production/runner.ts';
 import { handleTelegramWebhook, telegramTransport } from '../../lib/telegram/webhook.ts';
 
@@ -98,6 +99,8 @@ async function command(user, text) {
 const click = (user, data) => command(user, { data });
 const button = (reply, label) => reply.reply_markup.inline_keyboard.flat().find(item => item.text === label).callback_data;
 for (const [user, code] of links) assert.match((await command(user, '/start ' + code)).text, /confirmed/);
+assert.match((await command(804, '/help')).text, /\/new.*\/week/s);
+assert.match((await command(804, '/week')).text, /Week of.*UTC.*No scheduled items/s);
 const prev = replies.length;
 assert.equal((await incoming(899, '/new Outsider', ++update)).status, 200);
 assert.equal((await incoming(801, '/new Unscoped', ++update, 'cfos_unscoped_test')).status, 200);
@@ -125,6 +128,20 @@ assert.throws(() => sql('select id from publications;', {}, { login: 'cfos_conte
 assert.throws(() => sql('select cfos_content_claim();', {}, { actor: owner }), /permission denied/);
 
 const worker = { login: 'cfos_content_test' };
+const reserveQuota = 'select cfos_content_edge_reserve();';
+assert.throws(() => sql(reserveQuota, {}, { actor: owner }), /permission denied/);
+assert.equal(sql(reserveQuota, {}, { login: 'cfos_unscoped_test' }), 'f');
+assert.equal(sql(reserveQuota, {}, worker), 't');
+assert.throws(() => sql('select reserved from cfos_private.content_edge_quota;', {}, worker), /permission denied/);
+sql("update cfos_private.content_edge_quota set reserved = 297 where runner_login = 'cfos_content_test';");
+const competingReservations = await Promise.all([1, 2].map(async () => {
+  const result = await promisify(execFile)('docker', ['exec', container, 'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'postgres', '-d', 'cfos_test', '-c', 'set session authorization cfos_content_test; ' + reserveQuota]);
+  return result.stdout.trim();
+}));
+assert.deepEqual(competingReservations.sort(), ['f', 't']);
+assert.equal(sql(reserveQuota, {}, worker), 'f');
+
 const claim = () => JSON.parse(sql("select coalesce(cfos_content_claim(), 'null'::jsonb);", {}, worker));
 const lease = claim();
 assert.equal(lease.id, job);
@@ -222,6 +239,17 @@ assert.equal(sql('select count(id) from content_jobs;', {}, { actor: otherOwner 
 assert.equal(sql('select count(*) from publication_review_versions;', {}, { actor: otherOwner }), '0');
 assert.throws(() => sql("update publication_review_versions set body = 'Changed';", {}, { actor: owner }), /permission denied/);
 
+const exportAt = (rev, actor = owner, scopeOverride = {}) => sql(
+  "select cfos_approved_export(:'org', :'project', :'publication', :'rev');",
+  { org: tenant, ...item, rev, ...scopeOverride }, { actor });
+assert.equal(exportAt(7), '');
+assert.equal(exportAt(8, otherOwner), '');
+assert.equal(exportAt(8, owner, { project: secondProject }), '');
+const beforeSchedule = exportAt(8);
+assert.equal(JSON.parse(beforeSchedule).mode, 'manual');
+assert.equal(JSON.parse(beforeSchedule).reviewRevision, 7);
+assert.equal(exportAt(8), beforeSchedule);
+
 ageReceipts();
 assert.throws(() => sql(`select cfos_apply_publication(${versionArgs}, 'publish', :'publication', 8);`, item,
   { actor: editor }), /Action is unavailable/);
@@ -232,6 +260,9 @@ assert.match((await command(802, '/schedule ' + publication + ' 8 2035-01-01')).
 assert.match((await command(801, '/schedule ' + publication + ' 8 2035-01-01')).text, /Scheduled.*Europe\/Moscow/);
 assert.match((await command(802, '/plan 2035-01-01')).text, /Europe\/Moscow.*2035-01-01 · scheduled · Revised draft/s);
 assert.match((await command(803, '/plan 2035-01-01')).text, /No scheduled items/);
+
+assert.equal(exportAt(8), '');
+assert.equal(exportAt(9), beforeSchedule);
 
 // A distinct review exercises rejection without resetting the scheduled publication.
 ageReceipts();
@@ -247,6 +278,7 @@ assert.match((await click(802, reject)).text, /Returned to draft/);
 assert.match((await click(802, reject)).text, /button is unavailable/);
 assert.match((await click(802, button(toReject, 'Approve this version'))).text, /draft changed/);
 assert.match((await command(801, '/schedule ' + returned + ' 4 2035-01-01')).text, /Action unavailable/);
+assert.equal(exportAt(4, owner, { publication: returned }), '');
 assert.equal(sql("select decision from approvals where publication_id = :'returned';",
   { returned }, { actor: owner }), 'rejected');
 

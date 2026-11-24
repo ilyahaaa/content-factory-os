@@ -32,6 +32,8 @@ apply_production_migrations() {
 apply_migrations() {
   for migration in "${migrations[@]}"; do psql_in "$1" < "$migration"; done
 }
+[[ $(psql_in cfos_test -At < supabase/operators/content-runner-cron-preflight.sql) == $'pg_cron|\npg_net|\nsupabase_vault|' ]]
+[[ -z $(psql_in cfos_test -At < supabase/operators/content-runner-cron.disabled.sql) ]]
 psql_in cfos_test < tests/db/auth-stub.sql
 [[ $(psql_in cfos_test -At < supabase/operators/pilot-preflight.sql) == 'empty|0|0|0' ]]
 psql_in cfos_test < "$stage_migration"

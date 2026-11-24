@@ -1,5 +1,10 @@
 begin;
 
+drop function if exists public.cfos_approved_export(uuid, uuid, uuid, integer);
+
+drop function if exists public.cfos_content_edge_reserve();
+drop table if exists cfos_private.content_edge_quota;
+
 drop function if exists public.cfos_content_heartbeat(uuid, uuid, uuid, uuid);
 drop trigger if exists reset_content_heartbeat on public.content_jobs;
 drop function if exists cfos_private.reset_content_heartbeat();
@@ -209,6 +214,7 @@ drop function public.cfos_content_claim();
 drop trigger clear_telegram_reply on public.telegram_deliveries;
 drop function cfos_private.clear_telegram_reply();
 drop function cfos_private.telegram_command(public.telegram_connections, bigint, bigint, timestamptz, text);
+drop function if exists cfos_private.telegram_editorial_command(public.telegram_connections, bigint, bigint, timestamptz, text);
 drop function public.cfos_telegram_request_actor_link(uuid, uuid, bigint, bigint, bigint, uuid);
 drop function cfos_private.apply_publication_as(uuid, uuid, uuid, text, uuid, integer, text, text, text, text, text, date);
 drop trigger telegram_actor_removed on public.memberships;

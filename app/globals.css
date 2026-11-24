@@ -183,6 +183,8 @@ select, .field input, .field textarea { min-width: 0; }
 .stage-login { max-width: 530px; margin: 30px auto 0; }
 .stage-login h1 { font-size: clamp(1.8rem, 4vw, 2.5rem); }
 .stage-login > p { color: var(--muted); margin: 14px 0; }
+.stage-project-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.stage-project-nav [aria-current="page"] { outline: 2px solid currentColor; outline-offset: -2px; }
 .stage-context { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
 .stage-context form { flex: 1 1 240px; min-width: 0; }
 .stage-context label { margin-bottom: 6px; }

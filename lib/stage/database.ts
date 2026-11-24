@@ -6,7 +6,7 @@ export type Scope = { tenant: string; project: string };
 
 type Tenant = { id: string; name: string };
 type Membership = { tenant_id: string; user_id: string; role: Role };
-type Project = { tenant_id: string; id: string; name: string };
+type Project = { tenant_id: string; id: string; name: string; editorial_timezone: string };
 type Brand = { tenant_id: string; project_id: string; audience: string; voice: string };
 export type ServerPublication = {
   tenant_id: string; project_id: string; id: string; title: string; body: string;
@@ -50,6 +50,10 @@ export type Database = {
       brand_configurations: ReadOnlyTable<Brand>;
       publications: ReadOnlyTable<ServerPublication>;
       audit_events: ReadOnlyTable<Audit>;
+      content_jobs: ReadOnlyTable<{
+        id: string; tenant_id: string; project_id: string; format: string; status: string;
+        attempt: number; failure: string | null; publication_id: string | null; created_at: string;
+      }>;
       incoming_ideas: ReadOnlyTable<TelegramIdea>;
       telegram_connections: ReadOnlyTable<TelegramConnection>;
       telegram_deliveries: ReadOnlyTable<TelegramDelivery>;

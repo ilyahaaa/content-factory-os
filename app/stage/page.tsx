@@ -6,6 +6,7 @@ import { isUuid } from '../../lib/stage/validation';
 import { createProject, signOut } from './actions';
 import { ProjectForm, SignOutForm } from './forms';
 import { StageUnavailable } from './status';
+import { ProjectNavigation, ProjectOverview } from './project-overview';
 import { ProjectWorkspace } from './project-workspace';
 import { IdeaInbox } from './idea-inbox';
 
@@ -49,6 +50,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
 
   const { organizations, tenant, projects, selectedProject, workspace } = data;
   const scope = tenant && workspace ? { tenant: tenant.id, project: workspace.project.id } : null;
+  const section = view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
   return <>
     <header className="topbar stage-topbar">
       <strong>Content Factory OS</strong>
@@ -83,9 +85,14 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         <h2>Set up a project in {tenant.name}</h2>
         <ProjectForm key={tenant.id} action={createProject.bind(null, tenant.id)} />
       </section>}
-      {workspace && scope && (view === 'inbox'
-        ? <IdeaInbox key={`${scope.tenant}/${scope.project}`} scope={scope} client={session.client} userId={session.userId} />
-        : <ProjectWorkspace key={`${scope.tenant}/${scope.project}`} scope={scope} workspace={workspace} />)}
+      {workspace && scope && <>
+        <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />
+        {section === 'inbox'
+          ? <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />
+          : section === 'drafts'
+            ? <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} />
+            : <ProjectOverview repo={repo} scope={scope} view={section} />}
+      </>}
     </main>
   </>;
 }

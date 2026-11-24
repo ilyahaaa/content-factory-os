@@ -1,5 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { editorialWeek } from './calendar';
 import type { Database, ProjectArgs, PublicationArgs, Scope } from './database';
 import { canRun, type PublicationOperation } from './validation';
 
@@ -68,6 +69,25 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       ]);
       return { role, project: selectedProject, brand: result(brand), items: result(items),
         events: result(events), selected: selected ? result(selected) : null };
+    },
+    async queue(scope: Scope) {
+      const { role } = await membership(scope.tenant);
+      if (role !== 'owner' && role !== 'editor') throw new RepositoryError('forbidden');
+      await project(scope);
+      return result(await client.from('content_jobs').select('id, format, status, attempt, failure, publication_id')
+        .eq('tenant_id', scope.tenant).eq('project_id', scope.project).order('created_at', { ascending: false }).limit(25));
+    },
+    async calendar(scope: Scope) {
+      await membership(scope.tenant);
+      const selection = result(await client.from('projects').select('editorial_timezone')
+        .eq('tenant_id', scope.tenant).eq('id', scope.project).maybeSingle());
+      const timeZone = selection.editorial_timezone;
+      const { from, until } = editorialWeek(timeZone);
+      const items = result(await client.from('publications').select('id, title, status, scheduled_on')
+        .eq('tenant_id', scope.tenant).eq('project_id', scope.project).is('deleted_at', null)
+        .in('status', ['scheduled', 'published']).gte('scheduled_on', from).lt('scheduled_on', until)
+        .order('scheduled_on').order('id').limit(100));
+      return { timeZone, from, items };
     },
     async createProject(args: ProjectArgs) {
       const member = await membership(args.p_tenant);

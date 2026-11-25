@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { ProjectStrategy, Role, Scope, StrategyEvent } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
-import { discoverySteps, jsonFields, researchPrompt, strategyFromBrand, strategyStatus, type StrategyContent,
+import { compareCompetitors, discoverySteps, jsonFields, monitoringFields, nextMonitorDate, researchPrompt, strategyFromBrand, strategyStatus, type StrategyContent,
   type StrategyVersion } from '../../lib/stage/strategy-center';
 import { StageForm, Submit } from './forms';
 import { writeStrategyCenter } from './strategy-center-action';
@@ -31,13 +31,12 @@ function VersionActions({ scope, item, step, role }: { scope: Scope; item: Strat
   </>;
 }
 
-export function StrategyCenterView({ strategies, weeks, events, accounts, approved, scope, role, brand, requestedStep }: {
+export function StrategyCenterView({ strategies, weeks, events, accounts, monitor, approved, active, scope, role, brand, requestedStep }: {
   strategies: StrategyVersion[]; weeks: StrategyVersion[]; events: StrategyEvent[];
-  accounts?: StrategyVersion; approved: StrategyVersion[]; scope: Scope; role: Role; brand: ProjectStrategy; requestedStep: unknown;
+  accounts?: StrategyVersion; active?: StrategyVersion; monitor: StrategyVersion[]; approved: StrategyVersion[]; scope: Scope; role: Role; brand: ProjectStrategy; requestedStep: unknown;
 }) {
   const strategy = strategies[0];
   const week = weeks[0];
-  const active = approved.find(item => item.kind === 'strategy');
   const approvedWeek = approved.find(item => item.kind === 'week' && item.content.strategy_version === String(active?.version));
   const content = strategy?.content ?? strategyFromBrand(brand);
   const missing = discoverySteps.flatMap(step => Object.entries(step.fields)).filter(([key]) => {
@@ -130,6 +129,8 @@ export function StrategyCenterView({ strategies, weeks, events, accounts, approv
         </tr>)}</tbody>
       </table>
     </div>}
+    {step === 2 && <MarketMonitoring scope={scope} canEdit={canEdit} monitor={monitor} strategies={strategies} />}
+
     <details className="audit">
       <summary>История версий и решений</summary>
       {[...strategies, ...weeks].map(item => <details className="audit" key={item.kind + item.version}>
@@ -139,5 +140,55 @@ export function StrategyCenterView({ strategies, weeks, events, accounts, approv
       <ul>{events.map(event => <li key={event.id}>{event.created_at.slice(0, 10)} · {event.kind} · {event.version}
         {' · '}{event.action}{event.note && <> · {event.note}</>}</li>)}</ul>
     </details>
+  </section>;
+}
+
+function MarketMonitoring({ scope, canEdit, monitor, strategies }: {
+  scope: Scope; canEdit: boolean; monitor: StrategyVersion[]; strategies: StrategyVersion[];
+}) {
+  const latest = monitor[0];
+  const current = strategies[0]?.content.competitors;
+  const previous = strategies.find(item => Array.isArray(item.content.competitors) &&
+    JSON.stringify(item.content.competitors) !== JSON.stringify(current))?.content.competitors;
+  const changes = Array.isArray(current) && Array.isArray(previous) ? compareCompetitors(current, previous) : null;
+  const action = writeStrategyCenter.bind(null, scope, 'monitor', latest?.version ?? 0, 2);
+  return <section aria-labelledby="monitoring-title">
+    <h3 id="monitoring-title">Мониторинг рынка</h3>
+    <p>Задания выполняются вручную. Указывайте источник и дату наблюдения. Отмечайте гипотезы и пробелы в данных.</p>
+    <ul>{(['weekly', 'monthly'] as const).map(cadence => {
+      const last = monitor.find(item => item.content.cadence === cadence);
+      const day = last && valueFor(last.content, 'observed_on');
+      return <li key={cadence}>{cadence === 'weekly' ? 'Еженедельное задание' : 'Ежемесячное задание'}
+        {' · '}{day ? 'Следующая проверка ' + nextMonitorDate(day, cadence) : 'Ожидается первый отчёт'}</li>;
+    })}</ul>
+    {changes && <details className="audit"><summary>Изменения с предыдущей версии карточек</summary>
+      <ul>
+        {changes.added.map(name => <li key={'add-' + name}>Добавлен · {name}</li>)}
+        {changes.removed.map(name => <li key={'remove-' + name}>Убран · {name}</li>)}
+        {changes.changed.map(({ name, fields }) => <li key={'edit-' + name}>{name} · {fields.join(', ')}</li>)}
+        {!changes.added.length && !changes.removed.length && !changes.changed.length &&
+          <li>Изменились только даты или ссылки на источники.</li>}
+      </ul>
+    </details>}
+    {canEdit && <details className="audit"><summary>Записать отчёт мониторинга</summary>
+      <StageForm action={action} key={latest?.version}>{values => <>
+        <label className="field">Периодичность
+          <select name="cadence" defaultValue={values.cadence ?? 'weekly'}>
+            <option value="weekly">Неделя</option><option value="monthly">Месяц</option>
+          </select>
+        </label>
+        <label className="field">Дата наблюдения<input type="date" name="observed_on" required defaultValue={values.observed_on} /></label>
+        {Object.entries(monitoringFields).map(([field, label]) => <label className="field" key={field}>{label}
+          <textarea name={field} rows={2} required maxLength={4000} defaultValue={values[field]} />
+        </label>)}
+        <Submit operation="save">Сохранить отчёт</Submit>
+      </>}</StageForm>
+    </details>}
+    {monitor.map(report => <details className="audit" key={report.version}>
+      <summary>{report.content.cadence === 'weekly' ? 'Неделя' : 'Месяц'} · {valueFor(report.content, 'observed_on')}</summary>
+      <dl>{Object.entries(monitoringFields).map(([field, label]) => <div key={field}>
+        <dt>{label}</dt><dd style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{valueFor(report.content, field)}</dd>
+      </div>)}</dl>
+    </details>)}
   </section>;
 }

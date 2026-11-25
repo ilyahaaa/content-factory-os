@@ -37,6 +37,15 @@ select pg_temp.assert_true(public.cfos_approved_export(:'tenant', :'project', :'
 select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant', :'project', :'legacy', 5) is null, 'Release export must be blocked');
 select pg_temp.assert_error(format('select cfos_apply_publication(%L,%L,%L,%L,5)', :'tenant', :'project','publish', :'legacy'),'23514');
 
+\set report '{"cadence":"weekly","observed_on":"2026-01-05","changes":"Synthetic observations","gaps":"Unknown","patterns":"No comparable outcomes","hypotheses":"Synthetic hypothesis","sources":"https://example.test/market"}'
+select public.cfos_strategy_center_write(:'tenant', :'project','monitor',0,'save',:'report');
+select pg_temp.assert_true(public.cfos_strategy_center_write(:'tenant', :'project','monitor',1,'save',:'report')=1, 'Equivalent report duplicated');
+select pg_temp.assert_error(format('select cfos_strategy_center_write(%L,%L,%L,1,%L,%L)', :'tenant', :'project','monitor','save',
+  :'report'::jsonb || '{"changes":"Duplicate period"}'),'40001');
+select public.cfos_strategy_center_write(:'tenant', :'project','monitor',1,'save',:'report'::jsonb || '{"cadence":"monthly"}');
+select pg_temp.assert_true((select count(*)=2 from public.strategy_center_versions where project_id=:'project' and kind='monitor'),
+  'Weekly and monthly monitoring were not independent');
+
 select public.cfos_strategy_center_write(:'tenant', :'project','strategy',0,'save','{"topic":"Partial interview"}');
 select pg_temp.assert_error(format('select cfos_strategy_center_write(%L,%L,%L,1,%L)', :'tenant', :'project','strategy','submit'),'22023');
 select public.cfos_strategy_center_write(:'tenant', :'project','strategy',1,'save',:'strategy');

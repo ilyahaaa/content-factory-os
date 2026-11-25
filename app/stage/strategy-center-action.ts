@@ -4,14 +4,14 @@ import { redirect } from 'next/navigation';
 import type { Scope } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
 import { stageSession } from '../../lib/stage/session';
-import { discoverySteps, jsonFields, parseStrategyRows, strategyFromBrand, type StrategyContent, type StrategyKind } from '../../lib/stage/strategy-center';
+import { discoverySteps, jsonFields, monitoringFields, parseStrategyRows, strategyFromBrand, type StrategyContent, type StrategyKind } from '../../lib/stage/strategy-center';
 import { isUuid } from '../../lib/stage/validation';
 import type { FormState } from './forms';
 
 export async function writeStrategyCenter(scope: Scope, kind: StrategyKind, version: number, step: number,
   _previous: FormState, form: FormData): Promise<FormState> {
   const operation = form.get('operation');
-  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !['strategy', 'week', 'accounts'].includes(kind) ||
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !['strategy', 'week', 'accounts', 'monitor'].includes(kind) ||
     !Number.isSafeInteger(version) || version < 0 || !Number.isInteger(step) || !discoverySteps[step] ||
     typeof operation !== 'string' || !['save', 'submit', 'approve', 'return', 'archive'].includes(operation)) {
     return { error: 'Некорректное действие или версия.' };
@@ -32,7 +32,10 @@ export async function writeStrategyCenter(scope: Scope, kind: StrategyKind, vers
       if (!brand) return { error: 'Настройки бренда недоступны.' };
       draft = strategyFromBrand(brand);
     }
-    const fields = kind === 'week' ? ['week_start', 'strategy_version', 'entries'] : kind === 'accounts' ? ['strategy_version', 'accounts'] : Object.keys(discoverySteps[step].fields);
+    const fields = kind === 'week' ? ['week_start', 'strategy_version', 'entries']
+      : kind === 'accounts' ? ['strategy_version', 'accounts']
+        : kind === 'monitor' ? ['cadence', 'observed_on', ...Object.keys(monitoringFields)]
+          : Object.keys(discoverySteps[step].fields);
     try {
       for (const field of fields) {
         const value = form.get(field);

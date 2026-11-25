@@ -30,7 +30,7 @@ export const discoverySteps = [
   { title: 'Готовность к запуску', fields: {} },
 ] as const;
 
-export type StrategyKind = 'strategy' | 'week' | 'accounts';
+export type StrategyKind = 'strategy' | 'week' | 'accounts' | 'monitor';
 export type StrategyContent = { [key: string]: string | Record<string, string>[] | undefined };
 export type StrategyVersion = {
   tenant_id: string; project_id: string; kind: StrategyKind; version: number; content: StrategyContent;
@@ -87,5 +87,42 @@ export function strategyFromBrand(brand: ProjectStrategy): StrategyContent {
     topic: brand.editorial_profile.topic, voice: brand.voice, pillars: brand.editorial_profile.pillars,
     audience: brand.audience, fact_check: brand.evidence_notes, sources: brand.reviewed_source_url,
     content_language: brand.editorial_profile.language, daily_target: '3',
+  };
+}
+
+export const monitoringFields = {
+  changes: 'Изменения рынка',
+  gaps: 'Незанятые темы и пробелы в наблюдениях',
+  patterns: 'Повторяющиеся форматы и признаки результата',
+  hypotheses: 'Гипотезы для проверки',
+  sources: 'Источники и примечания о доступности данных',
+} as const;
+
+export function nextMonitorDate(day: string, cadence: 'weekly' | 'monthly') {
+  const date = new Date(day + 'T00:00:00Z');
+  if (cadence === 'weekly') date.setUTCDate(date.getUTCDate() + 7);
+  else {
+    const originalDay = date.getUTCDate();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + 1);
+    const daysInMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    date.setUTCDate(Math.min(originalDay, daysInMonth));
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+export function compareCompetitors(current: Record<string, string>[], previous: Record<string, string>[]) {
+  const key = (row: Record<string, string>) => row.name.trim().toLocaleLowerCase('ru');
+  const before = new Map(previous.map(row => [key(row), row]));
+  const after = new Map(current.map(row => [key(row), row]));
+  return {
+    added: [...after].filter(([name]) => !before.has(name)).map(([, row]) => row.name),
+    removed: [...before].filter(([name]) => !after.has(name)).map(([, row]) => row.name),
+    changed: [...after].flatMap(([name, row]) => {
+      const old = before.get(name);
+      if (!old) return [];
+      const fields = jsonFields.competitors.filter(field => !['date', 'source'].includes(field) && old[field] !== row[field]);
+      return fields.length ? [{ name: row.name, fields }] : [];
+    }),
   };
 }

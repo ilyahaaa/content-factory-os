@@ -3,7 +3,7 @@ begin;
 create table public.strategy_center_versions (
   tenant_id uuid not null,
   project_id uuid not null,
-  kind text not null check (kind in ('strategy', 'week', 'accounts')),
+  kind text not null check (kind in ('strategy', 'week', 'accounts', 'monitor')),
   version integer not null check (version > 0),
   status text not null default 'draft' check (status in ('draft', 'review', 'approved', 'returned', 'archived')),
   content jsonb not null check (jsonb_typeof(content) = 'object' and octet_length(content::text) <= 65536),
@@ -103,7 +103,7 @@ declare
   approved_strategy jsonb;
   entry jsonb;
 begin
-  if p_kind is null or p_kind not in ('strategy', 'week', 'accounts') or p_action is null
+  if p_kind is null or p_kind not in ('strategy', 'week', 'accounts', 'monitor') or p_action is null
      or p_action not in ('save','submit','approve','return','archive') or p_version is null or p_version < 0 then
     raise exception 'Invalid strategy operation.' using errcode = '22023';
   end if;
@@ -116,6 +116,33 @@ begin
   if p_version <> latest then raise exception 'Strategy revision changed.' using errcode = '40001'; end if;
   select * into item from public.strategy_center_versions
     where (tenant_id,project_id,kind,version) = (p_tenant,p_project,p_kind,latest);
+
+  if p_kind = 'monitor' then
+    if p_action <> 'save' or coalesce(p_content->>'cadence','') not in ('weekly','monthly')
+      or coalesce(p_content->>'observed_on','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      or (p_content->>'observed_on')::date not between date '0001-01-01' and current_date
+      or exists (select 1 from unnest(array['changes','gaps','patterns','hypotheses','sources']) as fields(field)
+        where jsonb_typeof(p_content->field) is distinct from 'string'
+          or length(btrim(p_content->>field)) not between 1 and 4000)
+      or exists (select 1 from jsonb_object_keys(p_content) as keys(key)
+        where key not in ('cadence','observed_on','changes','gaps','patterns','hypotheses','sources')) then
+      raise exception 'Invalid monitoring report.' using errcode = '22023';
+    end if;
+    if item.content = p_content then return latest; end if;
+    if exists (select 1 from public.strategy_center_versions
+      where (tenant_id,project_id,kind) = (p_tenant,p_project,'monitor')
+        and content->>'cadence' = p_content->>'cadence'
+        and content->>'observed_on' >= p_content->>'observed_on') then
+      raise exception 'A report already covers this period or a later one.' using errcode = '40001';
+    end if;
+
+    latest := latest + 1;
+    insert into public.strategy_center_versions (tenant_id,project_id,kind,version,content,created_by)
+      values (p_tenant,p_project,p_kind,latest,p_content,actor);
+    insert into public.strategy_center_events (tenant_id,project_id,kind,version,action,actor_id)
+      values (p_tenant,p_project,p_kind,latest,'record_monitoring_report',actor);
+    return latest;
+  end if;
 
   if p_kind = 'accounts' then
     select max(version) into strategy_version from public.strategy_center_versions

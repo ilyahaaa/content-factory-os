@@ -11,7 +11,12 @@ cleanup() {
   if [[ -n "$browser_pid" ]]; then kill "$browser_pid" 2>/dev/null || true; wait "$browser_pid" 2>/dev/null || true; fi
   if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; wait "$web_pid" 2>/dev/null || true; fi
   if [[ -n "$mock_pid" ]]; then kill "$mock_pid" 2>/dev/null || true; wait "$mock_pid" 2>/dev/null || true; fi
-  rm -rf -- "$scratch"
+  # Chrome subprocesses may still be closing files after the main process exits.
+  for ((attempt = 0; attempt < 3; attempt++)); do
+    if rm -rf -- "$scratch" 2>/dev/null; then return; fi
+    sleep 1
+  done
+  rm -rf -- "$scratch" || printf 'Unable to remove the temporary capture directory.\n' >&2
 }
 trap cleanup EXIT
 browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)

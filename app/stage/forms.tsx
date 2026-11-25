@@ -144,14 +144,14 @@ export function ManualDraftForm({ action, prompt }: { action: ActionHandler; pro
 export function StrategyForm({ action, strategy }: { action: ActionHandler; strategy: ProjectStrategy }) {
   return <StageForm action={action}>{() => <>
     <label className="field">Аудитория<textarea name="audience" rows={2} required maxLength={1000} defaultValue={strategy.audience} /></label>
-    <label className="field">Editorial voice<textarea name="voice" rows={2} required maxLength={1000} defaultValue={strategy.voice} /></label>
-    <label className="field">Preferred hook<input name="hook" maxLength={250} defaultValue={strategy.hook} /></label>
-    <label className="field">Call to action<input name="cta" maxLength={250} defaultValue={strategy.cta} /></label>
-    <label className="field">Evidence and fact-check notes<textarea name="evidence" rows={2}
+    <label className="field">Голос бренда<textarea name="voice" rows={2} required maxLength={1000} defaultValue={strategy.voice} /></label>
+    <label className="field">Как начинать посты<input name="hook" maxLength={250} defaultValue={strategy.hook} /></label>
+    <label className="field">Что предложить читателю<input name="cta" maxLength={250} defaultValue={strategy.cta} /></label>
+    <label className="field">Как проверять данные<textarea name="evidence" rows={2}
       maxLength={500} defaultValue={strategy.evidence_notes} /></label>
-    <label className="field">Reviewed project reference<input name="source" type="url" maxLength={500}
+    <label className="field">Проверенный источник<input name="source" type="url" maxLength={500}
       defaultValue={strategy.reviewed_source_url} /></label>
-    <label><input name="sourceReviewed" type="checkbox" /> I checked this reference and may share its URL</label>
+    <label><input name="sourceReviewed" type="checkbox" /> Ссылка проверена, её можно показывать</label>
     <label className="field">Язык материала<select name="language" defaultValue={strategy.editorial_profile.language}>
       <option value="en">English</option><option value="ru">Русский</option>
     </select></label>
@@ -168,7 +168,7 @@ export function StrategyForm({ action, strategy }: { action: ActionHandler; stra
     <label className="field">Рубрики<textarea name="pillars" rows={2} maxLength={1500} defaultValue={strategy.editorial_profile.pillars} /></label>
     <label className="field">Варианты монетизации<textarea name="monetization" rows={2}
       maxLength={1000} defaultValue={strategy.editorial_profile.monetization} /></label>
-    <Submit secondary>Save strategy</Submit>
+    <Submit secondary>Сохранить стратегию</Submit>
   </>}</StageForm>;
 }
 

@@ -84,12 +84,12 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       return result(await client.from('content_jobs').select('id, format, status, attempt, failure, publication_id')
         .eq('tenant_id', scope.tenant).eq('project_id', scope.project).order('created_at', { ascending: false }).limit(25));
     },
-    async calendar(scope: Scope) {
+    async calendar(scope: Scope, weeks: 1 | 4 = 1) {
       await membership(scope.tenant);
       const selection = result(await client.from('projects').select('editorial_timezone')
         .eq('tenant_id', scope.tenant).eq('id', scope.project).maybeSingle());
       const timeZone = selection.editorial_timezone;
-      const { from, until } = editorialWeek(timeZone);
+      const { from, until } = editorialWeek(timeZone, new Date(), weeks);
       const items = result(await client.from('publications').select('id, title, status, scheduled_on')
         .eq('tenant_id', scope.tenant).eq('project_id', scope.project).is('deleted_at', null)
         .in('status', ['scheduled', 'published']).gte('scheduled_on', from).lt('scheduled_on', until)

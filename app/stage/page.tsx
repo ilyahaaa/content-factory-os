@@ -8,6 +8,7 @@ import { ProjectForm, ProjectTemplateForm, SignOutForm } from './forms';
 import { StageUnavailable } from './status';
 import { ProjectNavigation, ProjectOverview } from './project-overview';
 import { ProjectWorkspace } from './project-workspace';
+import { ProjectStrategyPanel } from './project-strategy';
 import { IdeaInbox } from './idea-inbox';
 
 type Query = Record<string, string | string[] | undefined>;
@@ -50,7 +51,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
 
   const { organizations, tenant, projects, selectedProject, workspace } = data;
   const scope = tenant && workspace ? { tenant: tenant.id, project: workspace.project.id } : null;
-  const section = view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
+  const section = view === 'strategy' || view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
   return <>
     <header className="topbar stage-topbar">
       <strong>Content Factory OS</strong>
@@ -88,11 +89,11 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
       </section>}
       {workspace && scope && <>
         <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />
-        {section === 'inbox'
-          ? <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />
-          : section === 'drafts'
-            ? <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} />
-            : <ProjectOverview repo={repo} scope={scope} view={section} />}
+        {section === 'inbox' && <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />}
+        {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} />}
+        {section === 'strategy' && <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} />}
+        {(section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
+          <ProjectOverview repo={repo} scope={scope} view={section} />}
       </>}
     </main>
   </>;

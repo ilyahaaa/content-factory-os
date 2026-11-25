@@ -149,7 +149,7 @@ export async function updateProjectStrategy(scope: Scope, revision: number, _sta
   catch (error) { return { error: error instanceof Error ? error.message : unavailable.error }; }
   try { await repo.updateStrategy(args); }
   catch (error) { return actionError(error); }
-  redirect(stagePath(scope.tenant, scope.project));
+  redirect(stagePath(scope.tenant, scope.project, undefined, 'strategy'));
 }
 
 export async function setEditorialIntent(scope: Scope, publication: string, revision: number,

@@ -10,8 +10,8 @@ import { inboxPath } from '../../lib/telegram/inbox';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
 import { channelFor, type Status } from '../workflow';
-import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication, updateProjectStrategy } from './actions';
-import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, StrategyForm, WorkflowForm } from './forms';
+import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication } from './actions';
+import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, WorkflowForm } from './forms';
 
 const stageStatusLabels: Record<Status, string> = {
   idea: 'Идея',
@@ -40,19 +40,6 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
         <span className="count">{role}</span>
       </div>
       {canRun(role, 'create') && <Link href={inboxPath(scope)} className="button secondary" prefetch={false}>Входящие идеи</Link>}
-      <details className="audit">
-        <summary>Редакционная стратегия · версия {brand.strategy_revision}</summary>
-        {role === 'owner' ? <StrategyForm key={brand.strategy_revision}
-          action={updateProjectStrategy.bind(null, scope, brand.strategy_revision)} strategy={brand} />
-          : <dl><dt>Audience</dt><dd>{brand.audience}</dd><dt>Voice</dt><dd>{brand.voice}</dd>
-            {brand.hook && <><dt>Preferred hook</dt><dd>{brand.hook}</dd></>}
-            {brand.cta && <><dt>Call to action</dt><dd>{brand.cta}</dd></>}</dl>}
-        {role === 'owner' && <a className="button secondary"
-          href={'/stage/project-template?' + new URLSearchParams({ tenant, project })} download>Download project starter JSON</a>}
-        {brand.reviewed_source_url && <p>Owner-reviewed project reference · {brand.reviewed_source_url}
-          {brand.reviewed_source_at && <> · <time dateTime={brand.reviewed_source_at}>{brand.reviewed_source_at.slice(0, 10)}</time></>}
-        </p>}
-      </details>
       {suggestions.length > 0 && <details className="audit">
         <summary>Идеи по редакционным рубрикам</summary>
         <ul>{suggestions.map(idea => <li key={idea.title}>{idea.format} · {idea.title}</li>)}</ul>

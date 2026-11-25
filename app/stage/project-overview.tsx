@@ -8,7 +8,10 @@ import { statusLabels } from '../workflow';
 type Repository = ReturnType<typeof stageRepository>;
 
 export function ProjectNavigation({ scope, view, canTriage }: { scope: Scope; view: ProjectView; canTriage: boolean }) {
-  const pages: { key: ProjectView; label: string }[] = [{ key: 'drafts', label: 'Черновики и предпросмотр' }];
+  const pages: { key: ProjectView; label: string }[] = [
+    { key: 'strategy', label: 'Стратегия и контент-план' },
+    { key: 'drafts', label: 'Черновики и предпросмотр' },
+  ];
   if (canTriage) pages.push({ key: 'inbox', label: 'Входящие идеи' }, { key: 'queue', label: 'Очередь' });
   pages.push({ key: 'calendar', label: 'Календарь' }, { key: 'diagnostics', label: 'Диагностика' });
   return <nav className="stage-project-nav" aria-label="Разделы проекта">
@@ -34,30 +37,34 @@ export async function ProjectOverview({ repo, scope, view }: {
       </li>)}</ol> : <p>No jobs in this project.</p>}
     </section>;
   }
-  if (view === 'calendar') {
-    const calendar = await repo.calendar(scope).catch(() => null);
-    if (!calendar) return <DataUnavailable />;
-    const { timeZone, from, items, planned } = calendar;
-    return <section className="panel detail-panel" aria-labelledby="stage-calendar">
-      <h2 id="stage-calendar">This week</h2>
-      <p>Week of <time dateTime={from}>{from}</time> · {timeZone}</p>
-      <h3>Editorial plan</h3>
-      {planned.length ? <ol className="audit stage-events">{planned.map(item => <li key={item.id}>
-        <time dateTime={item.planned_on ?? undefined}>{item.planned_on}</time> · {statusLabels[item.status]} ·{' '}
-        <Link href={stagePath(scope.tenant, scope.project, item.id)} prefetch={false}>{item.title}</Link>
-      </li>)}</ol> : <p>No draft or idea dates in this week’s plan.</p>}
-      <h3>Approved schedule</h3>
-      {items.length ? <ol className="audit stage-events">{items.map(item => <li key={item.id}>
-        <time dateTime={item.scheduled_on ?? undefined}>{item.scheduled_on}</time> · {statusLabels[item.status]} ·{' '}
-        <Link href={stagePath(scope.tenant, scope.project, item.id)} prefetch={false}>{item.title}</Link>
-      </li>)}</ol> : <p>No scheduled publications this week.</p>}
-    </section>;
-  }
+  if (view === 'calendar') return <ProjectCalendar repo={repo} scope={scope} />;
   return <section className="panel detail-panel">
     <h2>Project diagnostics</h2>
     <dl><dt>Editor database session</dt><dd>Connected</dd>
       <dt>Telegram pairing configuration</dt><dd>{telegramPairingBotId() ? 'Bot ID configured' : 'Bot ID missing'}</dd>
       <dt>Draft generation modes</dt><dd>Deterministic sample and manual ChatGPT import</dd></dl>
+  </section>;
+}
+
+export async function ProjectCalendar({ repo, scope, weeks = 1 }: {
+  repo: Repository; scope: Scope; weeks?: 1 | 4;
+}) {
+  const calendar = await repo.calendar(scope, weeks).catch(() => null);
+  if (!calendar) return <DataUnavailable />;
+  const { timeZone, from, items, planned } = calendar;
+  return <section className="panel detail-panel stage-project" aria-labelledby="stage-calendar">
+    <h2 id="stage-calendar">{weeks === 1 ? 'Календарь на неделю' : 'Календарь на четыре недели'}</h2>
+    <p>С <time dateTime={from}>{from}</time> · {timeZone}</p>
+    <h3>Редакционный план</h3>
+    {planned.length ? <ol className="audit stage-events">{planned.map(item => <li key={item.id}>
+      <time dateTime={item.planned_on ?? undefined}>{item.planned_on}</time> · {statusLabels[item.status]} ·{' '}
+      <Link href={stagePath(scope.tenant, scope.project, item.id)} prefetch={false}>{item.title}</Link>
+    </li>)}</ol> : <p>В черновиках пока нет дат на этот период.</p>}
+    <h3>Утверждённое расписание</h3>
+    {items.length ? <ol className="audit stage-events">{items.map(item => <li key={item.id}>
+      <time dateTime={item.scheduled_on ?? undefined}>{item.scheduled_on}</time> · {statusLabels[item.status]} ·{' '}
+      <Link href={stagePath(scope.tenant, scope.project, item.id)} prefetch={false}>{item.title}</Link>
+    </li>)}</ol> : <p>Утверждённых публикаций на этот период пока нет.</p>}
   </section>;
 }
 

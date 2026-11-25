@@ -38,10 +38,10 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   } catch (error) {
     return <main className="main stage-main">
       <section className="panel detail-panel stage-login">
-        <h1>Workspace unavailable</h1>
+        <h1>Редакция недоступна</h1>
         <p role="alert">{error instanceof RepositoryError ? error.message : 'The workspace service is unavailable.'}</p>
         <div className="action-row">
-          <Link href="/stage" className="button secondary" prefetch={false}>Choose an organization</Link>
+          <Link href="/stage" className="button secondary" prefetch={false}>Выберите организацию</Link>
           <SignOutForm action={signOut} />
         </div>
       </section>
@@ -58,31 +58,31 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
       <SignOutForm action={signOut} />
     </header>
     <main className="main stage-main">
-      <div className="page-heading"><h1>Editorial workspace</h1></div>
+      <div className="page-heading"><h1>Редакция</h1></div>
       {!organizations.length ? <section className="panel detail-panel">
-        <h2>No organization access</h2>
-        <p>Ask your organization administrator to add your account as a member.</p>
-      </section> : <section className="panel detail-panel stage-context" aria-label="Workspace selection">
+        <h2>Нет доступа к организации</h2>
+        <p>Попросите администратора добавить вашу учётную запись в организацию.</p>
+      </section> : <section className="panel detail-panel stage-context" aria-label="Выбор организации и проекта">
         <form action="/stage" method="get">
-          <label className="field" htmlFor="stage-org">Organization</label>
+          <label className="field" htmlFor="stage-org">Организация</label>
           <select id="stage-org" name="org" required defaultValue={tenant?.id ?? ''} key={tenant?.id}>
-            <option value="" disabled>Choose an organization</option>
+            <option value="" disabled>Выберите организацию</option>
             {organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-          <button type="submit" className="button secondary">Open organization</button>
+          <button type="submit" className="button secondary">Открыть организацию</button>
         </form>
         {tenant && <form action="/stage" method="get" key={tenant.id}>
           <input type="hidden" name="org" value={tenant.id} />
-          <label className="field" htmlFor="stage-project">Project</label>
+          <label className="field" htmlFor="stage-project">Проект</label>
           <select id="stage-project" name="project" required defaultValue={selectedProject?.id ?? ''} key={selectedProject?.id}>
-            <option value="" disabled>{projects.length ? 'Choose a project' : 'No projects yet'}</option>
+            <option value="" disabled>{projects.length ? 'Выберите проект' : 'Пока нет проектов'}</option>
             {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-          <button type="submit" className="button secondary" disabled={!projects.length}>Open project</button>
+          <button type="submit" className="button secondary" disabled={!projects.length}>Открыть проект</button>
         </form>}
       </section>}
       {tenant?.role === 'owner' && !workspace && <section className="panel detail-panel settings-panel">
-        <h2>Set up a project in {tenant.name}</h2>
+        <h2>Новый проект в организации {tenant.name}</h2>
         <ProjectForm key={tenant.id} action={createProject.bind(null, tenant.id)} />
         <ProjectTemplateForm action={importProjectTemplate.bind(null, tenant.id)} />
       </section>}

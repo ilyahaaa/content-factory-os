@@ -8,10 +8,10 @@ import { statusLabels } from '../workflow';
 type Repository = ReturnType<typeof stageRepository>;
 
 export function ProjectNavigation({ scope, view, canTriage }: { scope: Scope; view: ProjectView; canTriage: boolean }) {
-  const pages: { key: ProjectView; label: string }[] = [{ key: 'drafts', label: 'Drafts and preview' }];
-  if (canTriage) pages.push({ key: 'inbox', label: 'Idea Inbox' }, { key: 'queue', label: 'Queue' });
-  pages.push({ key: 'calendar', label: 'Calendar' }, { key: 'diagnostics', label: 'Diagnostics' });
-  return <nav className="stage-project-nav" aria-label="Project views">
+  const pages: { key: ProjectView; label: string }[] = [{ key: 'drafts', label: 'Черновики и предпросмотр' }];
+  if (canTriage) pages.push({ key: 'inbox', label: 'Входящие идеи' }, { key: 'queue', label: 'Очередь' });
+  pages.push({ key: 'calendar', label: 'Календарь' }, { key: 'diagnostics', label: 'Диагностика' });
+  return <nav className="stage-project-nav" aria-label="Разделы проекта">
     {pages.map(page => <Link key={page.key} href={stagePath(scope.tenant, scope.project, undefined, page.key)}
       className="button secondary" aria-current={view === page.key ? 'page' : undefined} prefetch={false}>{page.label}</Link>)}
   </nav>;

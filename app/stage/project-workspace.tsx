@@ -9,9 +9,18 @@ import { stagePath } from '../../lib/stage/paths';
 import { inboxPath } from '../../lib/telegram/inbox';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
-import { channelFor, statusLabels } from '../workflow';
+import { channelFor, type Status } from '../workflow';
 import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication, updateProjectStrategy } from './actions';
 import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, StrategyForm, WorkflowForm } from './forms';
+
+const stageStatusLabels: Record<Status, string> = {
+  idea: 'Идея',
+  draft: 'Черновик',
+  in_review: 'На согласовании',
+  approved: 'Согласовано',
+  scheduled: 'Запланировано',
+  published: 'Опубликовано',
+};
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
@@ -30,9 +39,9 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
         <h2>{workspace.project.name}</h2>
         <span className="count">{role}</span>
       </div>
-      {canRun(role, 'create') && <Link href={inboxPath(scope)} className="button secondary" prefetch={false}>Idea Inbox</Link>}
+      {canRun(role, 'create') && <Link href={inboxPath(scope)} className="button secondary" prefetch={false}>Входящие идеи</Link>}
       <details className="audit">
-        <summary>Editorial strategy · revision {brand.strategy_revision}</summary>
+        <summary>Редакционная стратегия · версия {brand.strategy_revision}</summary>
         {role === 'owner' ? <StrategyForm key={brand.strategy_revision}
           action={updateProjectStrategy.bind(null, scope, brand.strategy_revision)} strategy={brand} />
           : <dl><dt>Audience</dt><dd>{brand.audience}</dd><dt>Voice</dt><dd>{brand.voice}</dd>
@@ -49,26 +58,26 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
         <ul>{suggestions.map(idea => <li key={idea.title}>{idea.format} · {idea.title}</li>)}</ul>
       </details>}
       {canRun(role, 'create') && <details className="audit">
-        <summary>New publication</summary>
+        <summary>Новый материал</summary>
         <CreatePublicationForm action={action} />
       </details>}
     </section>
     <div className="studio-grid">
       <section className="panel studio-list" aria-labelledby="stage-publications">
-        <div className="panel-header"><h2 id="stage-publications">Publications</h2></div>
-        {!items.length && <p className="empty">No publications in this project yet.</p>}
+        <div className="panel-header"><h2 id="stage-publications">Материалы</h2></div>
+        {!items.length && <p className="empty">В проекте пока нет материалов.</p>}
         {items.length === 100 && <p className="empty">Showing the 100 most recently updated publications.</p>}
         {items.map(item => <Link key={item.id} href={stagePath(tenant, project, item.id)} prefetch={false}
           aria-current={item.id === selected?.id ? 'page' : undefined}
           className={`studio-row ${item.id === selected?.id ? 'selected' : ''}`}>
           <strong>{item.title}</strong>
-          <span><small>{item.format}</small><span className={`badge ${item.status.replaceAll('_', '-')}`}>{statusLabels[item.status]}</span></span>
+          <span><small>{item.format === 'Threads text' ? 'Текст для Threads' : item.format}</small><span className={`badge ${item.status.replaceAll('_', '-')}`}>{stageStatusLabels[item.status]}</span></span>
         </Link>)}
       </section>
-      <section className="panel editor stage-editor" aria-label="Publication editor">
+      <section className="panel editor stage-editor" aria-label="Редактор материала">
         {selected ? <div key={`${selected.id}/${selected.revision}`}>
           <h2>{selected.title}</h2>
-          <p className="stage-hint">{statusLabels[selected.status]} · Revision {selected.revision}
+          <p className="stage-hint">{stageStatusLabels[selected.status]} · Версия {selected.revision}
             {selected.scheduled_on ? <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></> : null}</p>
           {editable && <EditorialIntentForm
             action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />}
@@ -89,10 +98,10 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
               </li>)}</ul>
             </> : <p>The copy exceeds the layout limit or uses unsupported characters. Review the text before rendering.</p>}
           </details>}
-          <p className="stage-hint">Channel · {channelFor(selected.format)}</p>
+          <p className="stage-hint">Канал · {channelFor(selected.format)}</p>
           {(selected.status === 'approved' || selected.status === 'scheduled') && <a className="button secondary"
             href={'/stage/export?' + new URLSearchParams({ tenant, project, publication: selected.id,
-              revision: String(selected.revision) })} download>Download approved copy as JSON</a>}
+              revision: String(selected.revision) })} download>Скачать согласованный текст (JSON)</a>}
           {selected.status === 'scheduled' && role !== 'reviewer' && <MockPublicationForm
             action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />}
           {selected.status === 'published' && <details className="audit">
@@ -107,14 +116,14 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           </details>}
           <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />
           {editable && <DeletePublicationForm action={action} item={selected} />}
-        </div> : <p className="empty">Select a publication to open its editor.</p>}
+        </div> : <p className="empty">Выберите материал для редактирования.</p>}
       </section>
     </div>
     <section className="panel detail-panel stage-project" aria-labelledby="stage-audit">
-      <h2 id="stage-audit">Recent project activity</h2>
+      <h2 id="stage-audit">История проекта</h2>
       <ol className="audit stage-events">{events.map(event => <li key={event.id}>
         <strong>{event.action.replaceAll('_', ' ')}</strong> · <time dateTime={event.created_at}>{event.created_at}</time>
-        {event.publication_revision && <> · Revision {event.publication_revision}</>}
+        {event.publication_revision && <> · Версия {event.publication_revision}</>}
         <p>Actor <code>{event.actor_id}</code>{event.publication_id && <> · Publication <code>{event.publication_id}</code></>}</p>
         {event.note && <p>{event.note}</p>}
       </li>)}</ol>

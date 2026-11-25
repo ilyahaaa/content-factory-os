@@ -11,8 +11,8 @@ export default async function LoginPage() {
   if (session.status === 'unavailable') return <StageUnavailable />;
   return <main className="main stage-main">
     <section className="panel detail-panel stage-login">
-      <h1>Sign in to Content Factory OS</h1>
-      <p>Use the account provided by your organization administrator.</p>
+      <h1>Вход в Content Factory OS</h1>
+      <p>Войдите с учётной записью, которую выдал администратор вашей организации.</p>
       <SignInForm action={signIn} />
     </section>
   </main>;

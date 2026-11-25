@@ -85,7 +85,7 @@ await withServer('staging', true, async get => {
   assert.equal(stage.headers.get('location'), '/stage/login');
   const login = await get('/stage/login');
   assert.match(login.headers.get('cache-control'), /no-store/);
-  assert.match(await login.text(), /Sign in to Content Factory OS/);
+  assert.match(await login.text(), /Вход в Content Factory OS/);
   assert.equal((await get('/api/telegram/webhook', { method: 'POST' })).status, 503);
 });
 

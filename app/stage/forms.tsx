@@ -24,37 +24,37 @@ export function Submit({ children, secondary = false, operation }: { children: R
 }
 
 export function FormatField({ value }: { value?: string }) {
-  return <label className="field">Format
-    <select aria-label="Format" name="format" defaultValue={value ?? 'Threads text'}>
-      {Object.keys(formats).map(format => <option key={format}>{format}</option>)}
+  return <label className="field">Формат
+    <select aria-label="Формат" name="format" defaultValue={value ?? 'Threads text'}>
+      {Object.keys(formats).map(format => <option key={format} value={format}>{format === 'Threads text' ? 'Текст для Threads' : format}</option>)}
     </select>
   </label>;
 }
 
 export function SignInForm({ action }: { action: ActionHandler }) {
   return <StageForm action={action}>{() => <>
-    <label className="field">Email<input type="email" name="email" autoComplete="username" required maxLength={320} /></label>
-    <label className="field">Password<input type="password" name="password" autoComplete="current-password" required maxLength={1024} /></label>
-    <Submit>Sign in</Submit>
+    <label className="field">Электронная почта<input type="email" name="email" autoComplete="username" required maxLength={320} /></label>
+    <label className="field">Пароль<input type="password" name="password" autoComplete="current-password" required maxLength={1024} /></label>
+    <Submit>Войти</Submit>
   </>}</StageForm>;
 }
 
 export function SignOutForm({ action }: { action: ActionHandler }) {
-  return <StageForm action={action}>{() => <Submit secondary>Sign out</Submit>}</StageForm>;
+  return <StageForm action={action}>{() => <Submit secondary>Выйти</Submit>}</StageForm>;
 }
 
 export function ProjectForm({ action }: { action: ActionHandler }) {
   return <StageForm action={action}>{values => <>
-    <label className="field">Project name<input name="name" required maxLength={100} defaultValue={values.name} /></label>
-    <label className="field">Audience<textarea name="audience" rows={3} required maxLength={1000} defaultValue={values.audience} /></label>
-    <label className="field">Brand voice<textarea name="voice" rows={3} required maxLength={1000} defaultValue={values.voice} /></label>
-    <Submit>Create project</Submit>
+    <label className="field">Название проекта<input name="name" required maxLength={100} defaultValue={values.name} /></label>
+    <label className="field">Аудитория<textarea name="audience" rows={3} required maxLength={1000} defaultValue={values.audience} /></label>
+    <label className="field">Голос бренда<textarea name="voice" rows={3} required maxLength={1000} defaultValue={values.voice} /></label>
+    <Submit>Создать проект</Submit>
   </>}</StageForm>;
 }
 
 const workflowLabels: Record<Action, string> = {
-  start: 'Start draft', submit: 'Request review', approve: 'Approve copy', reject: 'Reject with note',
-  revise: 'Return to draft', schedule: 'Schedule', publish: 'Record manual publication',
+  start: 'Начать черновик', submit: 'Отправить на согласование', approve: 'Согласовать текст', reject: 'Отклонить с комментарием',
+  revise: 'Вернуть в черновик', schedule: 'Запланировать', publish: 'Отметить ручную публикацию',
 };
 
 type Revision = { id: string; revision: number };
@@ -69,12 +69,12 @@ function RevisionFields({ item }: { item: Revision }) {
 export function CreatePublicationForm({ action }: { action: ActionHandler }) {
   return <StageForm action={action}>{values => <>
     <input type="hidden" name="operation" value="create" />
-    <label className="field">Title<input name="title" required maxLength={160} defaultValue={values.title} /></label>
+    <label className="field">Заголовок<input name="title" required maxLength={160} defaultValue={values.title} /></label>
     <FormatField value={values.format} />
-    <label className="field">Start as<select aria-label="Start as" name="initialStatus" defaultValue={values.initialStatus ?? 'draft'}>
-      <option value="draft">Draft</option><option value="idea">Idea</option>
+    <label className="field">Начальный статус<select aria-label="Начальный статус" name="initialStatus" defaultValue={values.initialStatus ?? 'draft'}>
+      <option value="draft">Черновик</option><option value="idea">Идея</option>
     </select></label>
-    <Submit>Create publication</Submit>
+    <Submit>Создать материал</Submit>
   </>}</StageForm>;
 }
 
@@ -82,11 +82,11 @@ export function EditPublicationForm({ action, item }: { action: ActionHandler; i
   return <StageForm action={action}>{values => <>
     <input type="hidden" name="operation" value="edit" />
     <RevisionFields item={item} />
-    <label className="field">Title<input name="title" required maxLength={160} defaultValue={values.title ?? item.title} /></label>
+    <label className="field">Заголовок<input name="title" required maxLength={160} defaultValue={values.title ?? item.title} /></label>
     <FormatField value={values.format ?? item.format} />
-    <label className="field">Copy<textarea name="body" rows={8} maxLength={20000} defaultValue={values.body ?? item.body} /></label>
-    <p className="stage-hint">Separate carousel slides or Reels scenes with blank lines. Save copy before requesting review.</p>
-    <Submit>Save copy</Submit>
+    <label className="field">Текст<textarea name="body" rows={8} maxLength={20000} defaultValue={values.body ?? item.body} /></label>
+    <p className="stage-hint">Разделяйте слайды карусели и сцены Reels пустыми строками. Перед согласованием сохраните текст.</p>
+    <Submit>Сохранить текст</Submit>
   </>}</StageForm>;
 }
 
@@ -98,20 +98,20 @@ export function WorkflowForm({ action, item, operations }: { action: ActionHandl
   return <div className="stage-workflow">
     {other.length > 0 && <StageForm action={action}>{() => <>
       <RevisionFields item={item} />
-      {other.includes('publish') && <p className="stage-hint">Use this after posting manually. The workspace does not send content to external channels.</p>}
+      {other.includes('publish') && <p className="stage-hint">Отметьте публикацию после размещения материала вручную.</p>}
       <div className="action-row">{other.map(operation => <Submit key={operation} operation={operation}
         secondary={operation === 'revise'}>{workflowLabels[operation]}</Submit>)}</div>
     </>}</StageForm>}
     {rejection && <StageForm action={action}>{values => <>
       <RevisionFields item={item} />
       <input type="hidden" name="operation" value="reject" />
-      <label className="field">Rejection note<textarea name="note" rows={3} required maxLength={2000} defaultValue={values.note} /></label>
+      <label className="field">Причина отклонения<textarea name="note" rows={3} required maxLength={2000} defaultValue={values.note} /></label>
       <Submit secondary>{workflowLabels.reject}</Submit>
     </>}</StageForm>}
     {scheduling && <StageForm action={action}>{values => <>
       <RevisionFields item={item} />
       <input type="hidden" name="operation" value="schedule" />
-      <label className="field">Publication date<input type="date" name="date" required defaultValue={values.date} /></label>
+      <label className="field">Дата публикации<input type="date" name="date" required defaultValue={values.date} /></label>
       <Submit>{workflowLabels.schedule}</Submit>
     </>}</StageForm>}
   </div>;
@@ -119,7 +119,7 @@ export function WorkflowForm({ action, item, operations }: { action: ActionHandl
 
 export function DeletePublicationForm({ action, item }: { action: ActionHandler; item: Revision }) {
   return <details className="audit">
-    <summary>Delete idea or draft</summary>
+    <summary>Удалить идею или черновик</summary>
     <p>The publication will be removed from the workspace list. Audit history is retained.</p>
     <StageForm action={action}>{() => <>
       <RevisionFields item={item} />
@@ -143,7 +143,7 @@ export function ManualDraftForm({ action, prompt }: { action: ActionHandler; pro
 
 export function StrategyForm({ action, strategy }: { action: ActionHandler; strategy: ProjectStrategy }) {
   return <StageForm action={action}>{() => <>
-    <label className="field">Audience<textarea name="audience" rows={2} required maxLength={1000} defaultValue={strategy.audience} /></label>
+    <label className="field">Аудитория<textarea name="audience" rows={2} required maxLength={1000} defaultValue={strategy.audience} /></label>
     <label className="field">Editorial voice<textarea name="voice" rows={2} required maxLength={1000} defaultValue={strategy.voice} /></label>
     <label className="field">Preferred hook<input name="hook" maxLength={250} defaultValue={strategy.hook} /></label>
     <label className="field">Call to action<input name="cta" maxLength={250} defaultValue={strategy.cta} /></label>

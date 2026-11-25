@@ -1,3 +1,4 @@
+import { StrategyCenter } from './strategy-center';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { stageSession } from '../../lib/stage/session';
@@ -20,7 +21,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   if (session.status === 'unavailable') return <StageUnavailable />;
 
   const repo = stageRepository(session.client, session.userId);
-  const { org, project, publication, view } = await searchParams;
+  const { org, project, publication, view, step } = await searchParams;
   let data;
   try {
     const organizations = await repo.organizations();
@@ -91,7 +92,8 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />
         {section === 'inbox' && <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />}
         {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} />}
-        {section === 'strategy' && <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} />}
+        {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} />
+              <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}
         {(section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
           <ProjectOverview repo={repo} scope={scope} view={section} />}
       </>}

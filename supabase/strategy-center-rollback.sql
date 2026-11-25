@@ -1,0 +1,11 @@
+begin;
+drop trigger if exists require_strategy_launch on public.publications;
+drop function if exists cfos_private.require_strategy_launch();
+drop function if exists public.cfos_strategy_center_write(uuid,uuid,text,integer,text,jsonb,text);
+drop function if exists public.cfos_strategy_launch_export(uuid,uuid,uuid,integer);
+drop function if exists cfos_private.strategy_launch_ready(uuid,uuid,date);
+drop function if exists cfos_private.strategy_center_rows_valid(jsonb);
+drop function if exists cfos_private.strategy_center_missing(jsonb);
+drop table if exists public.strategy_center_events;
+drop table if exists public.strategy_center_versions;
+commit;

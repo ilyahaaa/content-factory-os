@@ -9,7 +9,7 @@ type Repository = ReturnType<typeof stageRepository>;
 
 export function ProjectNavigation({ scope, view, canTriage }: { scope: Scope; view: ProjectView; canTriage: boolean }) {
   const pages: { key: ProjectView; label: string }[] = [
-    { key: 'strategy', label: 'Стратегия и контент-план' },
+    { key: 'strategy', label: 'Стратегический центр' },
     { key: 'drafts', label: 'Черновики и предпросмотр' },
   ];
   if (canTriage) pages.push({ key: 'inbox', label: 'Входящие идеи' }, { key: 'queue', label: 'Очередь' });

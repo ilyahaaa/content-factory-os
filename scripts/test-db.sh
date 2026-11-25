@@ -22,9 +22,10 @@ psql_in() {
 migrations=(supabase/migrations/*.sql)
 stage_migration=supabase/migrations/20261121000000_tenant_workflow.sql
 inbox_migration=supabase/migrations/20261121010000_telegram_inbox.sql
+strategy_migration=supabase/migrations/20261125120000_strategy_center.sql
 apply_production_migrations() {
   for migration in "${migrations[@]}"; do
-    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" ]]; then
+    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" && "$migration" != "$strategy_migration" ]]; then
       psql_in "$1" < "$migration"
     fi
   done
@@ -103,6 +104,7 @@ psql_in cfos_test < supabase/telegram-rollback.sql
 psql_in cfos_test < supabase/rollback.sql
 [[ $(psql_in cfos_test -Atc "select to_regclass('public.tenants') is null and to_regclass('auth.users') is not null") == t ]]
 apply_migrations cfos_test
+psql_in cfos_test < supabase/strategy-center-rollback.sql
 
 docker exec "$container" createdb -U postgres cfos_restore
 docker exec "$container" pg_restore --exit-on-error -U postgres -d cfos_restore /tmp/cfos-backup.dump
@@ -113,3 +115,14 @@ psql_in cfos_restore < tests/db/telegram.sql
 echo 'Rollback, migration reapplication, backup and restore verified on disposable PostgreSQL.'
 node tests/db/telegram-webhook.mjs "$container"
 node tests/db/telegram-production.mjs "$container"
+
+# Run the legacy workflow contracts against their schema, then exercise the additive launch gate on the same database.
+psql_in cfos_test < tests/db/strategy-center-bootstrap.sql
+psql_in cfos_test < "$strategy_migration"
+psql_in cfos_test < tests/db/strategy-center.sql
+psql_in cfos_test < supabase/strategy-center-rollback.sql
+[[ $(psql_in cfos_test -Atc "select body || ':' || status from public.publications where title = 'Legacy strategy test draft'") == 'Original draft body:draft' ]]
+[[ $(psql_in cfos_test -Atc "select to_regclass('public.strategy_center_versions') is null") == t ]]
+psql_in cfos_test < "$strategy_migration"
+psql_in cfos_test < tests/db/strategy-center.sql
+echo 'Strategy versions, launch gate, RLS, rollback and reapplication passed with an existing draft.'

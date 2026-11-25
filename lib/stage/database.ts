@@ -1,3 +1,4 @@
+import type { StrategyContent, StrategyKind, StrategyVersion } from './strategy-center';
 import type { DailyMetrics } from './metrics';
 import type { ProjectTemplate } from './project-template';
 import type { formats, Status } from '../../app/workflow.ts';
@@ -53,11 +54,18 @@ export type PublicationArgs = {
 };
 export type ProjectArgs = { p_tenant: string; p_name: string; p_audience: string; p_voice: string };
 
+export type StrategyEvent = {
+  id: number; tenant_id: string; project_id: string; kind: StrategyKind; version: number;
+  action: string; actor_id: string; note: string | null; created_at: string;
+};
+
 type ReadOnlyTable<Row> = { Row: Row; Insert: never; Update: never; Relationships: [] };
 export type Database = {
   public: {
     Tables: {
       tenants: ReadOnlyTable<Tenant>;
+      strategy_center_versions: ReadOnlyTable<StrategyVersion>;
+      strategy_center_events: ReadOnlyTable<StrategyEvent>;
       memberships: ReadOnlyTable<Membership>;
       projects: ReadOnlyTable<Project>;
       brand_configurations: ReadOnlyTable<Brand>;
@@ -74,6 +82,10 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      cfos_strategy_center_write: {
+        Args: { p_tenant: string; p_project: string; p_kind: StrategyKind; p_version: number; p_action: string;
+          p_content?: StrategyContent; p_note?: string }; Returns: number;
+      };
       cfos_create_project: { Args: ProjectArgs; Returns: string };
       cfos_apply_publication: { Args: PublicationArgs; Returns: string };
       cfos_telegram_request_link: {
@@ -101,6 +113,7 @@ export type Database = {
         Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number };
         Returns: { status: 'simulated'; channel: 'threads' | 'instagram'; scheduledOn: string; idempotencyKey: string };
       };
+      cfos_strategy_launch_export: Database['public']['Functions']['cfos_approved_export'];
       cfos_approved_export: {
         Args: { p_tenant: string; p_project: string; p_publication: string; p_revision: number };
         Returns: {

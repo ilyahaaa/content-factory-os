@@ -89,6 +89,10 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
           {(selected.status === 'approved' || selected.status === 'scheduled') && <a className="button secondary"
             href={'/stage/export?' + new URLSearchParams({ tenant, project, publication: selected.id,
               revision: String(selected.revision) })} download>Скачать согласованный текст (JSON)</a>}
+          {selected.status === 'scheduled' && role !== 'reviewer' && <p>
+            <a className="button secondary" href={'/stage/export?' + new URLSearchParams({ tenant, project,
+              publication: selected.id, revision: String(selected.revision), release: '1' })} download>Выгрузить для ручной публикации</a>
+          </p>}
           {selected.status === 'scheduled' && role !== 'reviewer' && <MockPublicationForm
             action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />}
           {selected.status === 'published' && <details className="audit">

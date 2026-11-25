@@ -3,17 +3,17 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const [portFile, fixtureUrl, output] = process.argv.slice(2);
-async function waitFor(probe) {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function waitFor(stage, probe) {
+  for (let attempt = 0; attempt < 175; attempt++) {
     const value = await probe().catch(() => null);
     if (value) return value;
     await delay(100);
   }
-  throw new Error('Synthetic dashboard browser readiness timed out.');
+  throw new Error(`Synthetic dashboard timed out waiting for ${stage}.`);
 }
-const port = await waitFor(async () => (await readFile(portFile, 'utf8')).split('\n')[0]);
+const port = await waitFor('the DevTools port file', async () => (await readFile(portFile, 'utf8')).split('\n')[0]);
 assert.match(port, /^\d+$/);
-const target = await waitFor(async () =>
+const target = await waitFor('a DevTools page target', async () =>
   (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find(tab => tab.type === 'page'));
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 const pending = new Map();
@@ -38,8 +38,9 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
 try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  await send('Page.navigate', { url: fixtureUrl });
-  await waitFor(async () => (await send('Runtime.evaluate', {
+  const navigation = await send('Page.navigate', { url: fixtureUrl });
+  assert.equal(navigation.errorText, undefined, 'Synthetic dashboard navigation failed');
+  await waitFor('the rendered jobs dashboard', async () => (await send('Runtime.evaluate', {
     expression: 'document.readyState === "complete" && document.body.innerText.includes("Recent jobs")',
     returnByValue: true,
   })).result.value);

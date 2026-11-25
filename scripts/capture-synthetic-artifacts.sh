@@ -14,7 +14,7 @@ cleanup() {
   rm -rf -- "$scratch"
 }
 trap cleanup EXIT
-browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome)
+browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
 
 node tests/fixtures/staging-screenshot.mjs > "$scratch/mock.log" 2>&1 &
 mock_pid=$!
@@ -43,12 +43,20 @@ curl --noproxy '*' -fsS -b "$scratch/cookies" "$image_url&revision=1&slide=0" > 
 curl --noproxy '*' -fsS -b "$scratch/cookies" "$image_url&revision=1&slide=1" > "$output/carousel-slide.png"
 curl --noproxy '*' -fsS -b "$scratch/cookies" "$image_url&revision=1&slide=0&size=story&preview=1" > "$output/story-cover.png"
 
+"$browser" --version
 mkdir -p "$scratch/chrome"
-"$browser" --headless --no-sandbox --disable-gpu --disable-background-networking --no-proxy-server \
+"$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --disable-background-networking --no-proxy-server \
   --host-resolver-rules='MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' --user-data-dir="$scratch/chrome" \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 about:blank > "$scratch/browser.log" 2>&1 &
 browser_pid=$!
-NO_PROXY=127.0.0.1 timeout 30s node tests/fixtures/capture-dashboard.mjs "$scratch/chrome/DevToolsActivePort" "$fixture" "$output"
+if ! NO_PROXY=127.0.0.1 timeout 55s node tests/fixtures/capture-dashboard.mjs \
+    "$scratch/chrome/DevToolsActivePort" "$fixture" "$output"; then
+  for log in browser web mock; do
+    printf '\nLast lines of %s.log\n' "$log" >&2
+    tail -n 50 "$scratch/$log.log" >&2
+  done
+  exit 1
+fi
 
 node --input-type=module - "$output" "$scratch" <<'JS'
 import assert from 'node:assert/strict';

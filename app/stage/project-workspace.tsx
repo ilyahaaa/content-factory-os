@@ -1,3 +1,4 @@
+import type { Database } from '../../lib/stage/database';
 import { editorialIdeas } from '../../lib/production/ideas';
 import Link from 'next/link';
 import { carouselPath, carouselSlides, visualThemes } from '../../lib/production/carousel';
@@ -24,12 +25,15 @@ const stageStatusLabels: Record<Status, string> = {
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
-export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace: Workspace }) {
+export function ProjectWorkspace({ scope, workspace, linked }: {
+  scope: Scope; workspace: Workspace;
+  linked?: Database['public']['Tables']['storytelling_publications']['Row'] | null;
+}) {
   const { tenant, project } = scope;
   const { role, brand, selected, items, events } = workspace;
   const action = applyPublication.bind(null, scope);
   const editable = selected && allowEdit(role, selected);
-  const manual = editable && selected.status === 'draft'
+  const manual = !linked && editable && selected.status === 'draft'
     ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
   const suggestions = brand.editorial_profile ? editorialIdeas(brand.editorial_profile) : [];
   const carousel = selected?.format === 'Carousel' ? carouselSlides(selected.title, selected.body) : null;
@@ -68,8 +72,10 @@ export function ProjectWorkspace({ scope, workspace }: { scope: Scope; workspace
             {selected.scheduled_on ? <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></> : null}</p>
           {editable && <EditorialIntentForm
             action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />}
-          {editable && <EditPublicationForm action={action} item={selected} />}
+          {editable && !linked && <EditPublicationForm action={action} item={selected} />}
           {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualProvider.exportPrompt(manual, selected, brand)} />}
+          {linked && <p>Источник — утверждённый отчёт, версия {linked.report_revision}. План — версия {linked.week_version}.
+            Цифры и текст отчёта защищены от правок.</p>}
           <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
           {selected.format === 'Carousel' && <details className="audit">
             <summary>Download carousel images</summary>

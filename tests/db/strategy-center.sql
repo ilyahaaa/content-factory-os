@@ -71,6 +71,41 @@ select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant', :'proje
 select public.cfos_strategy_center_write(:'tenant', :'project','accounts',0,'save','{"strategy_version":"2","accounts":"Synthetic account ready"}');
 select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant', :'project', :'legacy',4) is null, 'Stale publication release succeeded');
 select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant', :'project', :'legacy',5) is not null, 'Launch should be ready');
+\if :{?storytelling}
+\set report_stream '60000000-0000-0000-0000-000000000030'
+\set report '{"period":"week","start":"2026-11-23","end":"2026-11-25","sources":["SECRET internal citation"],"metrics":[{"code":"debt","currency":"RUB","amount":"43123456","mode":"private"},{"code":"revenue","currency":"RUB","amount":"125551","mode":"rounded","rounding":"10000"},{"code":"investment_result","currency":"USD","amount":"900","baseline":"1000","mode":"percentage"},{"code":"expense","currency":"JPY","amount":"1245","mode":"exact"},{"code":"profit","currency":"EUR","amount":"987654","mode":"excluded"}]}'
+select public.cfos_storytelling_save(:'tenant', :'project','report', :'report_stream',0,:'report');
+select pg_temp.assert_true(public.cfos_story_public_report(:'tenant', :'project', :'report_stream',1) is null, 'Unapproved report leaked');
+select set_config('request.jwt.claims', json_build_object('sub', :'editor')::text, true);
+select pg_temp.assert_error(format('select cfos_storytelling_approve(%L,%L,%L,1)', :'tenant', :'project', :'report_stream'),'42501');
+select set_config('request.jwt.claims', json_build_object('sub', :'owner')::text, true);
+select public.cfos_storytelling_approve(:'tenant', :'project', :'report_stream',1);
+select public.cfos_story_public_report(:'tenant', :'project', :'report_stream',1) as projection \gset
+select pg_temp.assert_true(
+  (:'projection'::jsonb->'metrics'->0->>'amount')='130000'
+  and (:'projection'::jsonb->'metrics'->1->>'amount')='-10.0'
+  and (:'projection'::jsonb->'metrics'->2->>'amount')='1245'
+  and jsonb_array_length(:'projection'::jsonb->'metrics')=3
+  and :'projection' !~ 'SECRET|43123456|987654|125551|baseline|1000"', 'Public projection contains or miscalculates a figure');
+select pg_temp.assert_error(format('select cfos_story_produce(%L,%L,%L,1,%L,array[1,1,3])',
+  :'tenant', :'project', :'report_stream','Carousel'),'22023');
+select public.cfos_story_produce(:'tenant', :'project', :'report_stream',1,'Carousel',array[3,2,1]) as story_pub \gset
+select pg_temp.assert_true(public.cfos_story_produce(:'tenant', :'project', :'report_stream',1,'Carousel')=:'story_pub', 'Duplicate content');
+select pg_temp.assert_true((select body ~ '1300.00 RUB' and body ~ '-10.0 %' and body !~ '43123456|987654|SECRET'
+  from public.publications where id=:'story_pub'), 'Generated copy leaked a private amount');
+select pg_temp.assert_error(format('select cfos_apply_publication(%L,%L,%L,%L,2,p_title=>%L,p_body=>%L,p_format=>%L)',
+  :'tenant', :'project','edit', :'story_pub','Financial report','99 RUB','Carousel'),'23514');
+select public.cfos_apply_publication(:'tenant', :'project','submit', :'story_pub',2);
+select public.cfos_apply_publication(:'tenant', :'project','approve', :'story_pub',3);
+select public.cfos_apply_publication(:'tenant', :'project','schedule', :'story_pub',4,p_date=>'2026-11-25');
+select pg_temp.assert_true((public.cfos_mock_publish(:'tenant', :'project', :'story_pub',5)->>'status')='simulated', 'Mock failed');
+select set_config('request.jwt.claims', json_build_object('sub', :'outsider')::text, true);
+select pg_temp.assert_true((select count(*)=0 from public.storytelling_versions where project_id=:'project'), 'Cross-tenant report leak');
+select pg_temp.assert_true(public.cfos_story_public_report(:'tenant', :'project', :'report_stream',1) is null, 'Cross-tenant projection leak');
+select set_config('request.jwt.claims', json_build_object('sub', :'owner')::text, true);
+select public.cfos_storytelling_save(:'tenant', :'project','report', :'report_stream',1,:'report'::jsonb || '{"sources":["Updated private citation"]}');
+select pg_temp.assert_error(format('select cfos_storytelling_approve(%L,%L,%L,1)', :'tenant', :'project', :'report_stream'),'40001');
+\endif
 select public.cfos_strategy_center_write(:'tenant', :'project','strategy',2,'save',:'strategy'::jsonb || '{"topic":"Replacement"}');
 select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant', :'project', :'legacy',5) is not null, 'Draft replaced approved strategy');
 select public.cfos_strategy_center_write(:'tenant', :'project','strategy',3,'submit');

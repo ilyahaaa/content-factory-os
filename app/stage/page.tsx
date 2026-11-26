@@ -1,3 +1,4 @@
+import { Storytelling } from './storytelling';
 import { StrategyCenter } from './strategy-center';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -21,7 +22,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   if (session.status === 'unavailable') return <StageUnavailable />;
 
   const repo = stageRepository(session.client, session.userId);
-  const { org, project, publication, view, step } = await searchParams;
+  const { org, project, publication, view, step, tab, item } = await searchParams;
   let data;
   try {
     const organizations = await repo.organizations();
@@ -52,7 +53,10 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
 
   const { organizations, tenant, projects, selectedProject, workspace } = data;
   const scope = tenant && workspace ? { tenant: tenant.id, project: workspace.project.id } : null;
-  const section = view === 'strategy' || view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
+  const linked = scope && workspace?.selected ? (await session.client.from('storytelling_publications').select('*')
+    .eq('tenant_id', scope.tenant).eq('project_id', scope.project)
+    .eq('publication_id', workspace.selected.id).maybeSingle()).data : null;
+  const section = view === 'storytelling' || view === 'strategy' || view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
   return <>
     <header className="topbar stage-topbar">
       <strong>Content Factory OS</strong>
@@ -91,7 +95,8 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
       {workspace && scope && <>
         <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />
         {section === 'inbox' && <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />}
-        {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} />}
+        {section === 'storytelling' && <Storytelling client={session.client} scope={scope} role={workspace.role} tab={tab} selected={item} />}
+        {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} linked={linked} />}
         {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} />
               <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}
         {(section === 'queue' || section === 'calendar' || section === 'diagnostics') &&

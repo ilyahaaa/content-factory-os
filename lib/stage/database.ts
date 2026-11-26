@@ -1,3 +1,4 @@
+import type { PublicReport, StoryContent, StoryKind, StoryVersion } from './storytelling';
 import type { StrategyContent, StrategyKind, StrategyVersion } from './strategy-center';
 import type { DailyMetrics } from './metrics';
 import type { ProjectTemplate } from './project-template';
@@ -64,6 +65,11 @@ export type Database = {
   public: {
     Tables: {
       tenants: ReadOnlyTable<Tenant>;
+      storytelling_versions: ReadOnlyTable<StoryVersion>;
+      storytelling_publications: ReadOnlyTable<{
+        tenant_id: string; project_id: string; publication_id: string; stream: string;
+        report_revision: number; week_version: number; content_format: string;
+      }>;
       strategy_center_versions: ReadOnlyTable<StrategyVersion>;
       strategy_center_events: ReadOnlyTable<StrategyEvent>;
       memberships: ReadOnlyTable<Membership>;
@@ -82,6 +88,11 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      cfos_storytelling_save: { Args: { p_tenant: string; p_project: string; p_kind: StoryKind;
+        p_stream: string; p_revision: number; p_content: StoryContent }; Returns: number };
+      cfos_storytelling_approve: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number }; Returns: number };
+      cfos_story_public_report: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number }; Returns: PublicReport | null };
+      cfos_story_produce: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number; p_format: string; p_order?: number[] }; Returns: string };
       cfos_strategy_center_write: {
         Args: { p_tenant: string; p_project: string; p_kind: StrategyKind; p_version: number; p_action: string;
           p_content?: StrategyContent; p_note?: string }; Returns: number;

@@ -24,9 +24,10 @@ stage_migration=supabase/migrations/20261121000000_tenant_workflow.sql
 inbox_migration=supabase/migrations/20261121010000_telegram_inbox.sql
 strategy_migration=supabase/migrations/20261125120000_strategy_center.sql
 storytelling_migration=supabase/migrations/20261126090000_storytelling.sql
+multimedia_migration=supabase/migrations/20261126160000_multimedia.sql
 apply_production_migrations() {
   for migration in "${migrations[@]}"; do
-    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" && "$migration" != "$strategy_migration" && "$migration" != "$storytelling_migration" ]]; then
+    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" && "$migration" != "$strategy_migration" && "$migration" != "$storytelling_migration" && "$migration" != "$multimedia_migration" ]]; then
       psql_in "$1" < "$migration"
     fi
   done
@@ -105,6 +106,7 @@ psql_in cfos_test < supabase/telegram-rollback.sql
 psql_in cfos_test < supabase/rollback.sql
 [[ $(psql_in cfos_test -Atc "select to_regclass('public.tenants') is null and to_regclass('auth.users') is not null") == t ]]
 apply_migrations cfos_test
+psql_in cfos_test < supabase/multimedia-rollback.sql
 psql_in cfos_test < supabase/storytelling-rollback.sql
 psql_in cfos_test < supabase/strategy-center-rollback.sql
 
@@ -136,3 +138,11 @@ psql_in cfos_test < supabase/storytelling-rollback.sql
 psql_in cfos_test < "$storytelling_migration"
 psql_in cfos_test -v storytelling=1 < tests/db/strategy-center.sql
 echo 'Storytelling financial projection, roles, numeric copy protection, idempotence, rollback and reapplication passed.'
+
+psql_in cfos_test < "$multimedia_migration"
+psql_in cfos_test -v storytelling=1 -v multimedia=1 < tests/db/strategy-center.sql
+psql_in cfos_test < supabase/multimedia-rollback.sql
+[[ $(psql_in cfos_test -Atc "select to_regclass('public.multimedia_assets') is null and to_regclass('public.storytelling_versions') is not null") == t ]]
+psql_in cfos_test < "$multimedia_migration"
+psql_in cfos_test -v storytelling=1 -v multimedia=1 < tests/db/strategy-center.sql
+echo 'Multimedia privacy, optimistic locking, visual approval, scheduling and rollback passed.'

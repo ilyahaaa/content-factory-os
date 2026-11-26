@@ -1,3 +1,4 @@
+import { Multimedia } from './multimedia';
 import { Storytelling } from './storytelling';
 import { StrategyCenter } from './strategy-center';
 import Link from 'next/link';
@@ -56,7 +57,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   const linked = scope && workspace?.selected ? (await session.client.from('storytelling_publications').select('*')
     .eq('tenant_id', scope.tenant).eq('project_id', scope.project)
     .eq('publication_id', workspace.selected.id).maybeSingle()).data : null;
-  const section = view === 'storytelling' || view === 'strategy' || view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
+  const section = view === 'visual' || view === 'storytelling' || view === 'strategy' || view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
   return <>
     <header className="topbar stage-topbar">
       <strong>Content Factory OS</strong>
@@ -96,6 +97,8 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />
         {section === 'inbox' && <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />}
         {section === 'storytelling' && <Storytelling client={session.client} scope={scope} role={workspace.role} tab={tab} selected={item} />}
+        {section === 'visual' && workspace.selected?.format === 'Carousel' &&
+          <Multimedia scope={scope} item={workspace.selected} client={session.client} role={workspace.role} brand={workspace.brand} report={linked} />}
         {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} linked={linked} />}
         {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} />
               <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}

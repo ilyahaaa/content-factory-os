@@ -77,6 +77,8 @@ export function ProjectWorkspace({ scope, workspace, linked }: {
           {linked && <p>Источник — утверждённый отчёт, версия {linked.report_revision}. План — версия {linked.week_version}.
             Цифры и текст отчёта защищены от правок.</p>}
           <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
+          {selected.format === 'Carousel' && <p><Link className="button secondary" prefetch={false}
+            href={stagePath(tenant,project,selected.id,'visual')}>Мультимедийная карусель</Link></p>}
           {selected.format === 'Carousel' && <details className="audit">
             <summary>Download carousel images</summary>
             {carousel ? <>

@@ -1,4 +1,4 @@
-export type ProjectView = 'drafts' | 'storytelling' | 'strategy' | 'inbox' | 'queue' | 'calendar' | 'diagnostics';
+export type ProjectView = 'drafts' | 'visual' | 'storytelling' | 'strategy' | 'inbox' | 'queue' | 'calendar' | 'diagnostics';
 
 export function stagePath(tenant?: string, project?: string, publication?: string, view: ProjectView = 'drafts') {
   const params = new URLSearchParams();

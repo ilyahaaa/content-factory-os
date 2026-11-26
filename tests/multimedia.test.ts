@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { emptyBoard, emptyScene, issues, parseBoard, ratio, storyPrompt } from '../lib/production/multimedia.ts';
+
+test('canonical storyboard imports only explicit scene fields and rejects unsafe sources and duplicate ids',()=>{
+  const board=emptyBoard();
+  const imported=parseBoard(JSON.stringify({...board,privateAmount:'123',scenes:[{...emptyScene('a'),privateAmount:'123'}]}));
+  assert.deepEqual(Object.keys(imported),Object.keys(board));
+  assert.equal('privateAmount' in imported.scenes[0],false);
+  for(const patch of [{source:'https://user:password@example.test/hidden'}, {zoom:4}, {asset:'https://example.test/photo'}]) {
+    assert.throws(()=>parseBoard(JSON.stringify({...board,scenes:[{...emptyScene('a'),...patch}]})));
+  }
+  assert.throws(()=>parseBoard(JSON.stringify({...board,scenes:[emptyScene('same'),emptyScene('same')]})));
+});
+test('flags missing assets and poor contrast before visual approval',()=>{
+  const board=emptyBoard();
+  board.palette={...board.palette,paper:'#111111'};
+  assert.equal(issues(board,[]).length,3);
+  assert.ok(ratio('#F4F1E8','#142433')>4.5);
+  assert.match(storyPrompt('en'),/English/);
+});

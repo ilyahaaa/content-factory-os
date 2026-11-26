@@ -1,9 +1,12 @@
+import type { Asset, Board } from '../production/multimedia';
 import type { PublicReport, StoryContent, StoryKind, StoryVersion } from './storytelling';
 import type { StrategyContent, StrategyKind, StrategyVersion } from './strategy-center';
 import type { DailyMetrics } from './metrics';
 import type { ProjectTemplate } from './project-template';
 import type { formats, Status } from '../../app/workflow.ts';
 
+export type VisualRecord = { tenant_id:string; project_id:string; publication_id:string; version:number;
+  strategy_version:number; board:Board; status:'draft'|'awaiting'|'approved'; approved_at:string|null };
 export type Role = 'owner' | 'editor' | 'reviewer';
 export type Format = keyof typeof formats;
 export type Scope = { tenant: string; project: string };
@@ -65,6 +68,8 @@ export type Database = {
   public: {
     Tables: {
       tenants: ReadOnlyTable<Tenant>;
+      multimedia_assets: ReadOnlyTable<Asset & { tenant_id:string;project_id:string;created_at:string }>;
+      multimedia_boards: ReadOnlyTable<VisualRecord>;
       storytelling_versions: ReadOnlyTable<StoryVersion>;
       storytelling_publications: ReadOnlyTable<{
         tenant_id: string; project_id: string; publication_id: string; stream: string;
@@ -88,6 +93,12 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      cfos_multimedia_write: { Args:{p_tenant:string;p_project:string;p_publication:string;p_version:number;
+        p_action:string;p_board?:Board}; Returns:number };
+      cfos_media_upload: { Args:{p_tenant:string;p_project:string;p_name:string;p_tags:string;p_rights:string;p_mime:string;
+        p_width:number;p_height:number;p_seconds:number;p_payload:string}; Returns:string };
+      cfos_media_read: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:string|null };
+      cfos_media_clear: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:boolean };
       cfos_storytelling_save: { Args: { p_tenant: string; p_project: string; p_kind: StoryKind;
         p_stream: string; p_revision: number; p_content: StoryContent }; Returns: number };
       cfos_storytelling_approve: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number }; Returns: number };

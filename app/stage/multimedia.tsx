@@ -1,0 +1,34 @@
+import Link from 'next/link';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database, ProjectStrategy, Role, Scope, ServerPublication } from '../../lib/stage/database';
+import { stagePath } from '../../lib/stage/paths';
+import { parseBoard } from '../../lib/production/multimedia';
+import { MediaLibrary, MultimediaEditor } from './multimedia-editor';
+
+export async function Multimedia({scope,item,client,role,brand,report}:{
+  scope:Scope;item:ServerPublication;client:SupabaseClient<Database>;role:Role;brand:ProjectStrategy;
+  report?:{stream:string;report_revision:number}|null;
+}) {
+  const args={p_tenant:scope.tenant,p_project:scope.project};
+  const [assets,latest,projection]=await Promise.all([
+    client.from('multimedia_assets').select('*').eq('tenant_id',scope.tenant).eq('project_id',scope.project).order('created_at'),
+    client.from('multimedia_boards').select('*').eq('tenant_id',scope.tenant).eq('project_id',scope.project)
+      .eq('publication_id',item.id).order('version',{ascending:false}).limit(1).maybeSingle(),
+    report?client.rpc('cfos_story_public_report',{...args,p_stream:report.stream,p_revision:report.report_revision}):null,
+  ]);
+  const back=stagePath(scope.tenant,scope.project,item.id);
+  if (assets.error||latest.error) return <section className="panel detail-panel"><p role="alert">Мультимедийная библиотека недоступна.</p>
+    <Link href={back}>Назад к материалу</Link></section>;
+  let record=latest.data??undefined;
+  try {if(record) record={...record,board:parseBoard(JSON.stringify(record.board))};}
+  catch {return <p role="alert">Раскадровка повреждена.</p>;}
+  return <section className="panel detail-panel">
+    <Link href={back}>Назад к материалу</Link>
+    <h2>Мультимедийная карусель</h2><p>{item.title}</p>
+    {report&&<p>Источник показателей — публичная проекция утверждённого отчёта v{report.report_revision}.</p>}
+    <MediaLibrary key={assets.data.length} scope={scope} publication={item.id} version={record?.version??0} assets={assets.data} role={role}/>
+    <MultimediaEditor key={record?.version??0} scope={scope} publication={item.id} record={record} assets={assets.data}
+      metrics={projection?.data?.metrics??[]} role={role} language={brand.editorial_profile.language}
+      editable={item.status==='draft'||item.status==='idea'}/>
+  </section>;
+}

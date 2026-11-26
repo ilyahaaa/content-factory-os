@@ -95,8 +95,34 @@ select pg_temp.assert_true((select body ~ '1300.00 RUB' and body ~ '-10.0 %' and
   from public.publications where id=:'story_pub'), 'Generated copy leaked a private amount');
 select pg_temp.assert_error(format('select cfos_apply_publication(%L,%L,%L,%L,2,p_title=>%L,p_body=>%L,p_format=>%L)',
   :'tenant', :'project','edit', :'story_pub','Financial report','99 RUB','Carousel'),'23514');
+\if :{?multimedia}
+select public.cfos_media_upload(:'tenant',:'project','PNG fixture','synthetic','Test fixture','image/png',1,1,0,
+'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=') as media \gset
+select jsonb_build_object('version',1,'series','',
+  'scenes',(select jsonb_agg(jsonb_build_object('id', 'f' || n, 'title','Quiet financial progress','body','Recorded in the report',
+    'caption','','layout','data-story','asset',:'media','metric',1,'start',0,'duration',3)) from generate_series(1,6) n)) as board \gset
+select public.cfos_multimedia_write(:'tenant',:'project',:'story_pub',0,'save',:'board');
+select pg_temp.assert_error(format('select cfos_multimedia_write(%L,%L,%L,0,%L,%L)',
+  :'tenant',:'project',:'story_pub','save',:'board'),'40001');
+select pg_temp.assert_error(format('select cfos_multimedia_write(%L,%L,%L,1,%L)',
+  :'tenant',:'project',:'story_pub','submit'),'23514');
+select public.cfos_media_clear(:'tenant',:'project',:'media');
+select public.cfos_multimedia_write(:'tenant',:'project',:'story_pub',1,'submit');
+select set_config('request.jwt.claims', json_build_object('sub', :'editor')::text, true);
+select pg_temp.assert_error(format('select cfos_multimedia_write(%L,%L,%L,1,%L)',
+  :'tenant',:'project',:'story_pub','approve'),'42501');
+select set_config('request.jwt.claims', json_build_object('sub', :'outsider')::text, true);
+select pg_temp.assert_true(public.cfos_media_read(:'tenant',:'project',:'media') is null, 'Private bytes crossed tenants');
+select pg_temp.assert_true((select count(*)=0 from public.multimedia_boards where project_id=:'project'), 'Storyboard crossed tenants');
+select set_config('request.jwt.claims', json_build_object('sub', :'owner')::text, true);
+\endif
 select public.cfos_apply_publication(:'tenant', :'project','submit', :'story_pub',2);
 select public.cfos_apply_publication(:'tenant', :'project','approve', :'story_pub',3);
+\if :{?multimedia}
+select pg_temp.assert_error(format('select cfos_apply_publication(%L,%L,%L,%L,4,p_date=>%L)',
+  :'tenant',:'project','schedule',:'story_pub','2026-11-25'),'23514');
+select public.cfos_multimedia_write(:'tenant',:'project',:'story_pub',1,'approve');
+\endif
 select public.cfos_apply_publication(:'tenant', :'project','schedule', :'story_pub',4,p_date=>'2026-11-25');
 select pg_temp.assert_true((public.cfos_mock_publish(:'tenant', :'project', :'story_pub',5)->>'status')='simulated', 'Mock failed');
 select set_config('request.jwt.claims', json_build_object('sub', :'outsider')::text, true);

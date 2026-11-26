@@ -98,4 +98,6 @@ assert.equal(video.codec_name, 'h264');
 assert.deepEqual([video.width, video.height, Number(video.nb_frames)], [540, 960, 24]);
 assert.equal(Number(result.format.duration), 2);
 JS
+  bash scripts/normalize-multimedia.sh "$output/storyboard-smoke.mp4" "$output/multimedia-portrait.mp4" portrait 2 mute
+  bash scripts/normalize-multimedia.sh "$output/storyboard-smoke.mp4" "$output/multimedia-vertical.mp4" vertical 2 keep
 fi

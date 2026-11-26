@@ -205,3 +205,10 @@ select, .field input, .field textarea { min-width: 0; }
 .inbox-list li { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .inbox-copy { white-space: pre-wrap; margin: 8px 0; }
 .inbox-list form { margin-top: 8px; }
+
+.visual-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 24px; align-items: start; }
+.visual-canvas { display: block; width: min(100%, 540px); height: auto; aspect-ratio: 4 / 5; margin-bottom: 12px; }
+.visual-grid fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.visual-grid .action-row { flex-wrap: wrap; margin: 8px 0; }
+.visual-grid .action-row [aria-current="step"] { outline: 2px solid currentColor; }
+@media (max-width: 760px) { .visual-grid { grid-template-columns: minmax(0,1fr); } }

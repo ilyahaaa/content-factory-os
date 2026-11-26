@@ -86,7 +86,8 @@ JS
 
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
   ffmpeg -hide_banner -loglevel error -framerate 1 -i "$scratch/card-%d.png" \
-    -vf 'scale=540:540,pad=540:960:0:210:color=0x101c29,fps=12,format=yuv420p' -threads 1 -y -c:v libx264 -movflags +faststart -y "$output/storyboard-smoke.mp4"
+    -f lavfi -i sine=frequency=440:sample_rate=48000 -t 2 -c:a aac \
+    -vf 'scale=540:540,pad=540:960:0:210:color=0x101c29,fps=12,format=yuv420p,setparams=range=full' -threads 1 -y -c:v libx264 -color_range pc -movflags +faststart -y "$output/storyboard-smoke.mp4"
   ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames:format=duration \
     -of json "$output/storyboard-smoke.mp4" > "$output/storyboard-smoke.json"
   node --input-type=module - "$output/storyboard-smoke.json" <<'JS'
@@ -100,4 +101,6 @@ assert.equal(Number(result.format.duration), 2);
 JS
   bash scripts/normalize-multimedia.sh "$output/storyboard-smoke.mp4" "$output/multimedia-portrait.mp4" portrait 2 mute
   bash scripts/normalize-multimedia.sh "$output/storyboard-smoke.mp4" "$output/multimedia-vertical.mp4" vertical 2 keep
+  test -z "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$output/multimedia-portrait.mp4")"
+  test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$output/multimedia-vertical.mp4")" = aac
 fi

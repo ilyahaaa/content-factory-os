@@ -25,6 +25,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:modes
+      - name: Prepare synthetic HEVC upload
+        run: bash scripts/test-private-media.sh
       - name: Capture synthetic editorial artifacts
         if: github.event_name == 'pull_request' && github.head_ref == 'codex/issue-19-telegram-milestone'
         run: bash scripts/capture-synthetic-artifacts.sh "$RUNNER_TEMP/cfos-synthetic"

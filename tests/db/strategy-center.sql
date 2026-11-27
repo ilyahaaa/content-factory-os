@@ -143,4 +143,45 @@ select public.cfos_strategy_center_write(:'tenant', :'project','week',3,'approve
 select public.cfos_strategy_center_write(:'tenant', :'project','accounts',1,'save','{"strategy_version":"3","accounts":"Synthetic account ready"}');
 select public.cfos_apply_publication(:'tenant', :'project','publish', :'legacy',5);
 select pg_temp.assert_true((select status='published' from public.publications where id=:'legacy'), 'Ready project could not record manual publish');
+\if :{?private_media}
+\set source '60000000-0000-0000-0000-000000000088'
+select public.cfos_media_reserve(:'tenant',:'project',:'source','Fixture.MOV','synthetic','Fixture permission','video/quicktime',9000000) as object_key \gset
+select pg_temp.assert_true(public.cfos_media_reserve(:'tenant',:'project',:'source','Fixture.MOV','synthetic','Fixture permission','video/quicktime',9000000)=:'object_key','Reservation is not idempotent');
+select pg_temp.assert_error(format('select cfos_media_uploaded(%L,%L,%L)',:'tenant',:'project',:'source'),'23514');
+insert into storage.objects values ('cfos-private-media',:'object_key','{"size":9000000}');
+select set_config('request.jwt.claims', json_build_object('sub', :'outsider')::text, true);
+select pg_temp.assert_true((select count(*)=0 from storage.objects where name=:'object_key'),'Cross-tenant Storage read');
+select pg_temp.assert_true((select count(*)=0 from public.private_media_uploads where id=:'source'),'Cross-tenant upload leaked');
+select pg_temp.assert_error(format('insert into storage.objects values (%L,%L,%L)', 'cfos-private-media',:'object_key','{"size":16}'),'42501');
+select set_config('request.jwt.claims', json_build_object('sub', :'owner')::text, true);
+select pg_temp.assert_true((select count(*)=1 from storage.objects where name=:'object_key'),'Owner could not see uploaded source');
+select pg_temp.assert_true(public.cfos_media_uploaded(:'tenant',:'project',:'source'),'Source could not enter queue');
+select pg_temp.assert_true(public.cfos_media_uploaded(:'tenant',:'project',:'source'),'Completing upload twice failed');
+select pg_temp.assert_true((select count(*)=1 from public.private_media_jobs where asset=:'source'),'Upload completion duplicated the job');
+select pg_temp.assert_error(format('select cfos_media_claim(%L,%L)',:'tenant',:'project'),'42501');
+set local role service_role;
+select public.cfos_media_claim(:'tenant',:'project') as claim \gset
+select pg_temp.assert_true(:'claim'::jsonb->>'kind'='prepare','Worker did not claim prepare');
+select pg_temp.assert_true(public.cfos_media_claim(:'tenant',:'project') is null,'Worker leased two jobs');
+select pg_temp.assert_true(not public.cfos_media_finish(:'tenant',:'project',(:'claim'::jsonb->>'id')::uuid,gen_random_uuid(),null),'Stale token accepted');
+select pg_temp.assert_true(public.cfos_media_finish(:'tenant',:'project',(:'claim'::jsonb->>'id')::uuid,(:'claim'::jsonb->>'token')::uuid,null,360,640,12,'video/mp4'),'Worker did not finish prepare');
+set local role authenticated;
+select public.cfos_apply_publication(:'tenant',:'project','create',p_title=>'Media renderer fixture',p_format=>'Carousel',p_initial_status=>'draft') as media_pub \gset
+select public.cfos_media_clear(:'tenant',:'project',:'source');
+select public.cfos_multimedia_write(:'tenant',:'project',:'media_pub',0,'save',
+  jsonb_build_object('version',1,'scenes',jsonb_build_array(jsonb_build_object('asset',:'source','id','test'))));
+\set overlay 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII='
+select public.cfos_media_render(:'tenant',:'project',:'media_pub',1,0,'{}',:'overlay') as render \gset
+select pg_temp.assert_true(public.cfos_media_render(:'tenant',:'project',:'media_pub',1,0,'{}',:'overlay')=:'render','Render was not idempotent');
+select pg_temp.assert_error(format('select cfos_media_delete(%L,%L,%L)',:'tenant',:'project',:'source'),'23514');
+set local role service_role;
+select public.cfos_media_claim(:'tenant',:'project') as render_claim \gset
+select pg_temp.assert_true(:'render_claim'::jsonb->>'kind'='render','Render was not leased');
+reset role;
+update public.private_media_jobs set lease_until=now()-interval '1 second',attempts=3 where id=:'render';
+set local role service_role;
+select pg_temp.assert_true(public.cfos_media_claim(:'tenant',:'project') is null,'An exhausted job was reclaimed');
+set local role authenticated;
+select pg_temp.assert_true((select state='failed' and detail='timeout' from public.private_media_jobs where id=:'render'),'Timed-out job did not become failed');
+\endif
 rollback;

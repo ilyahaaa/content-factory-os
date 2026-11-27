@@ -141,10 +141,10 @@ export function drawFrame(canvas:HTMLCanvasElement, board:Board, index:number, m
 export async function loadMedia(url:string, video:boolean, start:number) {
   if (!video) {
     const image=new Image();
-    image.src=url; await image.decode(); return image;
+    image.crossOrigin='anonymous'; image.src=url; await image.decode(); return image;
   }
   const element=document.createElement('video');
-  element.playsInline=true; element.muted=true; element.preload='auto';
+  element.crossOrigin='anonymous'; element.playsInline=true; element.muted=true; element.preload='auto';
   const ready=new Promise<void>((resolve,reject)=>{
     element.addEventListener('loadeddata',()=>resolve(),{once:true});
     element.addEventListener('error',()=>reject(new Error('Видео не открылось.')),{once:true});

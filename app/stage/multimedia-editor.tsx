@@ -1,11 +1,15 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import type { Role, Scope, VisualRecord } from '../../lib/stage/database';
+import type { MediaJob, MediaUpload, Role, Scope, VisualRecord } from '../../lib/stage/database';
 import { emptyBoard, emptyScene, issues, layouts, parseBoard, roles, storyPrompt, type Asset, type Scene } from '../../lib/production/multimedia';
 import { drawFrame, frame, loadMedia, motionPlan, recordFrame, seek, type Metric } from '../../lib/production/multimedia-render';
 import { visualAction } from './multimedia-actions';
 import { StageForm, Submit } from './forms';
+
+import { requestMediaRender } from './private-media/actions';
+import { fileLink } from './private-media/library';
 
 const names: Record<Scene['layout'],string> = {
   'portrait-hook':'Портретный хук',fullscreen:'Медиа на весь слайд','editorial-light':'Светлая редакционная',
@@ -26,10 +30,11 @@ function download(blob:Blob,name:string) {
   setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
 
-export function MultimediaEditor({scope,publication,record,assets,metrics,role,language,editable}: {
+export function MultimediaEditor({scope,publication,record,assets,metrics,role,language,editable,storage,jobs}: {
   scope:Scope;publication:string;record?:VisualRecord;assets:Asset[];metrics:Metric[];
-  role:Role;language:'en'|'ru';editable:boolean;
+  role:Role;language:'en'|'ru';editable:boolean;storage:boolean;jobs:MediaJob[];
 }) {
+  const router=useRouter();
   const [board,setBoard]=useState(record?.board??emptyBoard);
   const [index,setIndex]=useState(0);
   const [imported,setImported]=useState('');
@@ -129,6 +134,66 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
     finally {setBusy(false);}
   }
 
+  const renderJob=jobs.find(job=>job.board_version===record?.version&&job.scene_index===index);
+  const videoIndices=board.scenes.flatMap((piece,i)=>assets.some(input=>input.id===piece.asset&&input.cleared&&input.mime==='video/mp4')?[i]:[]);
+  const currentJobs=jobs.filter(job=>job.board_version===record?.version);
+  const matches=(i:number)=>currentJobs.find(job=>job.scene_index===i);
+  const missing=videoIndices.filter(i=>!matches(i)||matches(i)?.state==='failed');
+  const allReady=!!record&&!dirty&&!warnings.length&&videoIndices.every(i=>matches(i)?.state==='ready');
+
+  function sceneCanvas(i:number, source?:Awaited<ReturnType<typeof loadMedia>>, layer=false) {
+    const output=document.createElement('canvas');
+    output.width=frame.width;output.height=frame.height;
+    const piece=board.scenes[i];
+    if (!drawFrame(output,board,i,source,piece.metric?metrics[piece.metric-1]:undefined,layer)) {
+      throw new Error('Проверьте текст и медиа на сцене '+(i+1)+'.');
+    }
+    return new Promise<Blob>((resolve,reject)=>output.toBlob(blob=>blob?resolve(blob):reject(new Error('Слой не создан.')),'image/png'));
+  }
+  async function queueRender(indices:number[]) {
+    if (!record||dirty) return;
+    setError('');setBusy(true);
+    try {
+      for (const i of indices) {
+        const form=new FormData();
+        form.set('overlay',await sceneCanvas(i,undefined,true),'overlay.png');
+        const result=await requestMediaRender(scope,publication,record.version,i,form);
+        if ('error' in result) throw new Error(result.error);
+      }
+    } catch (cause) {setError(cause instanceof Error?cause.message:'Не удалось поставить задачу.');}
+    finally {router.refresh();setBusy(false);}
+  }
+
+  async function downloadBundle() {
+    if (!allReady || !record) return;
+    setError('');setBusy(true);
+    try {
+      const files:Record<string,Uint8Array>={};
+      let bytes=0;
+      const append=async(name:string,blob:Blob)=>{
+        bytes+=blob.size;
+        if (bytes>64*1024*1024) throw new Error('Комплект превышает 64 МБ. Скачайте сцены по отдельности.');
+        files[name]=new Uint8Array(await blob.arrayBuffer());
+      };
+      for (const [i,piece] of board.scenes.entries()) {
+        const input=assets.find(entry=>entry.id===piece.asset);
+        if (!input?.cleared) throw new Error('Исходник недоступен.');
+        const name='scene-'+String(i+1).padStart(2,'0');
+        const source=await loadMedia(assetUrl(scope,input.id),input.mime==='video/mp4',piece.start);
+        await append(name+'.png',await sceneCanvas(i,source));
+        const job=matches(i);
+        if (job?.state==='ready') {
+          const response=await fetch(fileLink(scope,job.id,'render.mp4'),{cache:'no-store',signal:AbortSignal.timeout(30000)});
+          if (!response.ok) throw new Error('Скачивание MP4 прервано. Попробуйте ещё раз.');
+          await append(name+'.mp4',await response.blob());
+        }
+      }
+      const {zipSync}=await import('fflate');
+      const archive=zipSync(files,{level:0});
+      download(new Blob([Uint8Array.from(archive)],{type:'application/zip'}),'carousel-v'+record.version+'.zip');
+    } catch (cause) {setError(cause instanceof Error?cause.message:'Комплект недоступен.');}
+    finally {setBusy(false);}
+  }
   function exportMotionLayer() {
     const overlay=document.createElement('canvas');
     overlay.width=frame.width;overlay.height=frame.height;
@@ -161,6 +226,20 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
         <button type="button" className="button secondary" disabled={!ready||busy||!asset?.cleared} onClick={()=>exportFrame(false)}>Скачать PNG</button>
         {video&&<button type="button" className="button secondary" disabled={!ready||busy||!asset?.cleared} onClick={()=>exportFrame(true)}>Запись для предпросмотра</button>}
       </div>
+      {storage&&video&&asset?.cleared&&<div className="action-row">
+        {renderJob?.state==='ready'&&!dirty ? <a className="button primary" href={fileLink(scope,renderJob.id,'render.mp4')}>Скачать готовый MP4</a>
+          : renderJob?.state==='queued'||renderJob?.state==='running' ? <p role="status">
+              {renderJob.state==='queued'?'MP4 в очереди':'Облако рендерит MP4'}</p>
+          : role!=='reviewer'&&<button type="button" className="button primary" disabled={!ready||busy||dirty||!record} onClick={()=>queueRender([index])}>
+            {renderJob?.state==='failed'?'Повторить облачный рендер':'Рендерить MP4 в облаке'}</button>}
+      </div>}
+      {storage&&record&&!dirty&&!warnings.length&&<div className="action-row">
+        {missing.length>0&&role!=='reviewer'&&<button type="button" className="button secondary" disabled={busy}
+          onClick={()=>queueRender(missing)}>Подготовить все видео ({missing.length})</button>}
+        {allReady&&<button type="button" className="button primary" disabled={busy} onClick={downloadBundle}>Скачать комплект ZIP</button>}
+      </div>}
+      {renderJob?.state==='failed'&&<p role="alert">{renderJob.detail==='timeout'?'Истёк срок обработки.'
+        :renderJob.detail==='transport'?'Воркер не получил файл.':'Воркер не принял параметры файла.'}</p>}
       {video&&asset?.cleared&&<details className="audit"><summary>Материалы для плавного MP4</summary>
         <p>Облачный FFmpeg использует исходник, графический слой и параметры кадра.</p>
         <a href={url} download className="button secondary">Скачать исходник</a>
@@ -242,8 +321,8 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
   </div>;
 }
 
-export function MediaLibrary({scope,publication,version,assets,role}:{
-  scope:Scope;publication:string;version:number;assets:Asset[];role:Role;
+export function MediaLibrary({scope,publication,version,assets,role,storageUploads}:{
+  scope:Scope;publication:string;version:number;assets:Asset[];role:Role;storageUploads:MediaUpload[];
 }) {
   const action=visualAction.bind(null,scope,publication,version);
   const [metadata,setMetadata]=useState<{width:number;height:number;seconds:number}>();
@@ -255,7 +334,7 @@ export function MediaLibrary({scope,publication,version,assets,role}:{
       {' · '}{asset.rights}{asset.tags&&' · '+asset.tags}{' · '}{asset.cleared?'Проверено':'Ожидает проверки приватности'}
       {!asset.cleared&&role==='owner'&&<StageForm action={action}>{()=><>
         <input type="hidden" name="asset" value={asset.id}/>
-        <a href={assetUrl(scope,asset.id)} target="_blank" rel="noreferrer">Открыть исходник</a>
+        <a href={storageUploads.some(item=>item.id===asset.id)?fileLink(scope,asset.id,'source'):assetUrl(scope,asset.id)} target="_blank" rel="noreferrer">Открыть исходник</a>
         <label><input type="checkbox" name="checked" required/> Проверены права и приватность</label>
         <Submit operation="clear" secondary>Разрешить использование</Submit>
       </>}</StageForm>}

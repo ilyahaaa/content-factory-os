@@ -7,6 +7,15 @@ export async function GET(request:Request) {
   if (!isUuid(tenant)||!isUuid(project)||!isUuid(asset)) return new Response(null,{status:400});
   const session=await stageSession();
   if (session.status!=='ready') return new Response(null,{status:404});
+  if (process.env.CFOS_PRIVATE_MEDIA==='1') {
+    const {data}=await session.client.from('private_media_uploads').select('state')
+      .eq('tenant_id',tenant).eq('project_id',project).eq('id',asset).maybeSingle();
+    if (data?.state==='ready') {
+      const query=new URLSearchParams({tenant,project,id:asset,kind:'preview'});
+      return new Response(null,{status:302,headers:{location:'/stage/private-media/file?'+query,'cache-control':'private, no-store'}});
+    }
+    if (data) return new Response(null,{status:404});
+  }
   const [record, payload]=await Promise.all([
     session.client.from('multimedia_assets').select('mime').eq('tenant_id',tenant).eq('project_id',project).eq('id',asset).maybeSingle(),
     session.client.rpc('cfos_media_read',{p_tenant:tenant,p_project:project,p_asset:asset}),

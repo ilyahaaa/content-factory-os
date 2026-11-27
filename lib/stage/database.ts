@@ -1,3 +1,8 @@
+export type MediaUpload = { tenant_id:string;project_id:string;id:string;name:string;tags:string;rights:string;mime:string;bytes:number;
+  state:'reserved'|'queued'|'ready'|'failed'|'deleting'; created_at:string; grant_until:string };
+export type MediaJob = { tenant_id:string;project_id:string;id:string;asset:string;kind:'prepare'|'render'|'delete';
+  publication:string|null;board_version:number|null;scene_index:number|null;detail:string|null;
+  state:'queued'|'running'|'ready'|'failed'; attempts:number };
 import type { Asset, Board } from '../production/multimedia';
 import type { PublicReport, StoryContent, StoryKind, StoryVersion } from './storytelling';
 import type { StrategyContent, StrategyKind, StrategyVersion } from './strategy-center';
@@ -68,6 +73,8 @@ export type Database = {
   public: {
     Tables: {
       tenants: ReadOnlyTable<Tenant>;
+      private_media_uploads: ReadOnlyTable<MediaUpload>;
+      private_media_jobs: ReadOnlyTable<MediaJob>;
       multimedia_assets: ReadOnlyTable<Asset & { tenant_id:string;project_id:string;created_at:string }>;
       multimedia_boards: ReadOnlyTable<VisualRecord>;
       storytelling_versions: ReadOnlyTable<StoryVersion>;
@@ -93,6 +100,12 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      cfos_media_reserve: { Args:{p_tenant:string;p_project:string;p_asset:string;p_name:string;p_tags:string;p_rights:string;
+        p_mime:string;p_bytes:number}; Returns:string };
+      cfos_media_uploaded: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:boolean };
+      cfos_media_delete: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:boolean };
+      cfos_media_render: { Args:{p_tenant:string;p_project:string;p_publication:string;p_version:number;p_scene:number;
+        p_plan:Record<string,unknown>;p_overlay:string}; Returns:string };
       cfos_multimedia_write: { Args:{p_tenant:string;p_project:string;p_publication:string;p_version:number;
         p_action:string;p_board?:Board}; Returns:number };
       cfos_media_upload: { Args:{p_tenant:string;p_project:string;p_name:string;p_tags:string;p_rights:string;p_mime:string;

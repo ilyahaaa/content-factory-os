@@ -1,3 +1,4 @@
+import { StorageLibrary } from './private-media/library';
 import Link from 'next/link';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, ProjectStrategy, Role, Scope, ServerPublication } from '../../lib/stage/database';
@@ -16,6 +17,12 @@ export async function Multimedia({scope,item,client,role,brand,report}:{
       .eq('publication_id',item.id).order('version',{ascending:false}).limit(1).maybeSingle(),
     report?client.rpc('cfos_story_public_report',{...args,p_stream:report.stream,p_revision:report.report_revision}):null,
   ]);
+  const storage=process.env.CFOS_PRIVATE_MEDIA==='1';
+  const [uploads,jobs]=storage?await Promise.all([
+    client.from('private_media_uploads').select('*').eq('tenant_id',scope.tenant).eq('project_id',scope.project).order('created_at',{ascending:false}),
+    client.from('private_media_jobs').select('*').eq('tenant_id',scope.tenant).eq('project_id',scope.project)
+      .eq('publication',item.id).eq('kind','render').order('board_version',{ascending:false}).limit(30),
+  ]):[null,null];
   const back=stagePath(scope.tenant,scope.project,item.id);
   if (assets.error||latest.error) return <section className="panel detail-panel"><p role="alert">Мультимедийная библиотека недоступна.</p>
     <Link href={back}>Назад к материалу</Link></section>;
@@ -26,9 +33,10 @@ export async function Multimedia({scope,item,client,role,brand,report}:{
     <Link href={back}>Назад к материалу</Link>
     <h2>Мультимедийная карусель</h2><p>{item.title}</p>
     {report&&<p>Источник показателей — публичная проекция утверждённого отчёта v{report.report_revision}.</p>}
-    <MediaLibrary key={assets.data.length} scope={scope} publication={item.id} version={record?.version??0} assets={assets.data} role={role}/>
+    {storage&&<StorageLibrary scope={scope} role={role} uploads={uploads?.data??[]} jobs={jobs?.data??[]}/>}
+    <MediaLibrary key={assets.data.length} scope={scope} publication={item.id} version={record?.version??0} assets={assets.data} role={role} storageUploads={uploads?.data??[]}/>
     <MultimediaEditor key={record?.version??0} scope={scope} publication={item.id} record={record} assets={assets.data}
       metrics={projection?.data?.metrics??[]} role={role} language={brand.editorial_profile.language}
-      editable={item.status==='draft'||item.status==='idea'}/>
+      editable={item.status==='draft'||item.status==='idea'} storage={storage&&!!jobs?.data} jobs={jobs?.data??[]}/>
   </section>;
 }

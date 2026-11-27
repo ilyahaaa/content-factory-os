@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { parseBlueprint } from '../../lib/stage/blueprint';
 import { cbrUrl, isoDay, parseCbrUsd, rateText, verifiedRateSource } from '../../lib/stage/currency';
@@ -39,6 +40,7 @@ export async function importBlueprint(scope: Scope,version:number,_state:FormSta
     return {error:error instanceof SyntaxError?'Укажите корректный JSON.'
       :error instanceof Error?error.message:'Проверьте файл Blueprint.'};
   }
+  revalidatePath('/stage');
   redirect(stagePath(scope.tenant,scope.project,undefined,'strategy')+'&step=7');
 }
 
@@ -79,6 +81,7 @@ export async function saveCurrency(scope:Scope,version:number,_state:FormState,f
   } catch(error) {
     return {error:error instanceof Error?error.message:'Курс недоступен.',values};
   }
+  revalidatePath('/stage');
   redirect(stagePath(scope.tenant,scope.project,undefined,'strategy')+'&step=9#pilot-settings');
 }
 
@@ -93,5 +96,6 @@ export async function saveOwnerTime(scope:Scope,_state:FormState,form:FormData):
     p_tenant:scope.tenant,p_project:scope.project,p_day:day,p_minutes:Number(minutes),p_operations:Number(operations),
   });
   if (error) return {error:operationError(error.code,'Укажите прошедший или текущий день по часовому поясу проекта.'),values};
+  revalidatePath('/stage');
   redirect(stagePath(scope.tenant,scope.project,undefined,'strategy')+'&step=9#owner-time');
 }

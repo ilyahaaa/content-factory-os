@@ -17,5 +17,5 @@ export function tusEndpoint(origin:string) {
   const url=new URL(origin);
   const hosted=url.hostname.match(/^([a-z0-9-]+)\.supabase\.co$/u);
   if (hosted) url.hostname=hosted[1]+'.storage.supabase.co';
-  return new URL('/storage/v1/upload/resumable',url).href;
+  return new URL('/storage/v1/upload/resumable/sign',url).href;
 }

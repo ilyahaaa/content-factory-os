@@ -5,17 +5,17 @@ export type Asset = { id:string; name:string; tags:string; rights:string; mime:s
 export type Scene = { id:string; role:typeof roles[number]; layout:typeof layouts[number]; title:string; body:string;
   emphasis:string; caption:string; source:string; asset:string; x:number; y:number; zoom:number;
   start:number; duration:number; shade:number; sound:boolean; metric:number|null };
-export type Board = { version:1; brandVersion:number; palette:typeof palette; scenes:Scene[]; series:string; episode:string };
+export type Board = { version:1; edition?:'field-notes'; brandVersion:number; palette:typeof palette; scenes:Scene[]; series:string; episode:string };
 export const emptyScene = (id:string):Scene => ({ id, role:'Story', layout:'editorial-light', title:'', body:'', emphasis:'', caption:'',
   source:'', asset:'', x:.5,y:.5,zoom:1,start:0,duration:3,shade:.72,sound:false,metric:null });
-export const emptyBoard = ():Board => ({ version:1, brandVersion:1, palette, scenes:[emptyScene('scene-1')], series:'', episode:'' });
+export const emptyBoard = ():Board => ({ version:1, edition:'field-notes', brandVersion:1, palette, scenes:[emptyScene('scene-1')], series:'', episode:'' });
 export const assetId = (value:unknown):value is string => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 const text = (value:unknown, max:number):value is string => typeof value === 'string' && value.length <= max && !/[\u0000-\u001f\u007f]/u.test(value);
 const bounded = (value:unknown,min:number,max:number) => typeof value === 'number' && Number.isFinite(value) && value>=min && value<=max;
 export function parseBoard(raw:string):Board {
   if (raw.length > 32000) throw new Error('Раскадровка слишком большая.');
   const data = JSON.parse(raw);
-  if (!data || data.version !== 1 || !Number.isSafeInteger(data.brandVersion) || !bounded(data.brandVersion,1,2147483647) ||
+  if (!data || data.version !== 1 || (data.edition !== undefined && data.edition !== 'field-notes') || !Number.isSafeInteger(data.brandVersion) || !bounded(data.brandVersion,1,2147483647) ||
     !data.palette || !Object.keys(palette).every(key => /^#[0-9a-f]{6}$/i.test(data.palette[key])) ||
     !Array.isArray(data.scenes) || data.scenes.length < 1 || data.scenes.length > 10 ||
     !text(data.series,36) || (data.series && !assetId(data.series)) || !text(data.episode,120)) {
@@ -37,7 +37,7 @@ export function parseBoard(raw:string):Board {
     return {id,role,layout,title,body,emphasis,caption,source,asset,x,y,zoom,start,duration,shade,sound,metric};
   });
   const {ink,paper,midnight,graphite,accent} = data.palette;
-  return {version:1,brandVersion:data.brandVersion,palette:{ink,paper,midnight,graphite,accent},scenes,series:data.series,episode:data.episode};
+  return {version:1,...(data.edition ? {edition:'field-notes' as const} : {}),brandVersion:data.brandVersion,palette:{ink,paper,midnight,graphite,accent},scenes,series:data.series,episode:data.episode};
 }
 
 export function ratio(first:string,second:string) {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Role, Scope, VisualRecord } from '../../lib/stage/database';
 import { emptyBoard, emptyScene, issues, layouts, parseBoard, roles, storyPrompt, type Asset, type Scene } from '../../lib/production/multimedia';
-import { drawFrame, frame, loadMedia, recordFrame, seek, type Metric } from '../../lib/production/multimedia-render';
+import { drawFrame, frame, loadMedia, motionPlan, recordFrame, seek, type Metric } from '../../lib/production/multimedia-render';
 import { visualAction } from './multimedia-actions';
 import { StageForm, Submit } from './forms';
 
@@ -129,6 +129,20 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
     finally {setBusy(false);}
   }
 
+  function exportMotionLayer() {
+    const overlay=document.createElement('canvas');
+    overlay.width=frame.width;overlay.height=frame.height;
+    if (!drawFrame(overlay,board,index,undefined,metric,true)) {
+      setError('Текст не помещается в кадр.');return;
+    }
+    const name='scene-'+String(index+1).padStart(2,'0');
+    overlay.toBlob(blob=>{if(blob) download(blob,name+'-overlay.png');},'image/png');
+  }
+  function exportMotionPlan() {
+    const name='scene-'+String(index+1).padStart(2,'0');
+    download(new Blob([JSON.stringify(motionPlan(board,index),null,2)],{type:'application/json'}),name+'-motion.json');
+  }
+
   return <div className="visual-grid">
     <section aria-label="Предпросмотр карусели">
       <canvas ref={canvas} width={1080} height={1350} className="visual-canvas" aria-label={scene.title||'Предпросмотр сцены'}/>
@@ -145,8 +159,14 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
           } catch {setError('Не удалось воспроизвести видео.');}
         }}>{playing?'Пауза':'Воспроизвести видео'}</button>}
         <button type="button" className="button secondary" disabled={!ready||busy||!asset?.cleared} onClick={()=>exportFrame(false)}>Скачать PNG</button>
-        {video&&<button type="button" className="button secondary" disabled={!ready||busy||!asset?.cleared} onClick={()=>exportFrame(true)}>Скачать видео</button>}
+        {video&&<button type="button" className="button secondary" disabled={!ready||busy||!asset?.cleared} onClick={()=>exportFrame(true)}>Запись для предпросмотра</button>}
       </div>
+      {video&&asset?.cleared&&<details className="audit"><summary>Материалы для плавного MP4</summary>
+        <p>Облачный FFmpeg использует исходник, графический слой и параметры кадра.</p>
+        <a href={url} download className="button secondary">Скачать исходник</a>
+        <button type="button" className="button secondary" disabled={busy} onClick={exportMotionLayer}>Скачать графический слой</button>
+        <button type="button" className="button secondary" disabled={busy} onClick={exportMotionPlan}>Скачать параметры кадра</button>
+      </details>}
       {error&&<p role="alert">{error}</p>}
     </section>
     <section aria-label="Монтаж">
@@ -185,6 +205,9 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
           </div>
         </fieldset>
         <details className="audit"><summary>Брендбук и сериал</summary>
+          <label className="field">Редакционный стиль<select value={board.edition??''} onChange={e=>{
+            setBoard({...board,edition:e.target.value==='field-notes'?'field-notes':undefined});setChecked(false);
+          }}><option value="field-notes">Полевые заметки</option><option value="">Первый выпуск</option></select></label>
           <label className="field">Версия брендбука<input type="number" min={1} value={board.brandVersion}
             onChange={e=>{setBoard({...board,brandVersion:Number(e.target.value)});setChecked(false);}}/></label>
           {Object.entries(board.palette).map(([name,value])=><label key={name} className="field">{name}

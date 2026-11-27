@@ -103,4 +103,11 @@ JS
   bash scripts/normalize-multimedia.sh "$output/storyboard-smoke.mp4" "$output/multimedia-vertical.mp4" vertical 2 keep
   test -z "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$output/multimedia-portrait.mp4")"
   test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$output/multimedia-vertical.mp4")" = aac
+  ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=color=black@0.0:size=1080x1350,format=rgba' \
+    -frames:v 1 -threads 1 "$scratch/motion-overlay.png"
+  printf '%s\n' '{"version":1,"rectangle":[165,518,845,662],"x":0.5,"y":0.5,"zoom":1,"start":0,"duration":2,"sound":true}' \
+    > "$scratch/motion.json"
+  node scripts/render-multimedia.mjs "$output/storyboard-smoke.mp4" "$scratch/motion-overlay.png" \
+    "$scratch/motion.json" "$output/multimedia-composite.mp4"
+  test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$output/multimedia-composite.mp4")" = aac
 fi

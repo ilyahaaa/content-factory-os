@@ -19,3 +19,11 @@ test('flags missing assets and poor contrast before visual approval',()=>{
   assert.ok(ratio('#F4F1E8','#142433')>4.5);
   assert.match(storyPrompt('en'),/English/);
 });
+
+test('a saved first-edition storyboard stays on its original layout until explicitly changed',()=>{
+  const board=emptyBoard();
+  assert.equal(parseBoard(JSON.stringify(board)).edition,'field-notes');
+  const old={...board,edition:undefined};
+  assert.equal(parseBoard(JSON.stringify(old)).edition,undefined);
+  assert.throws(()=>parseBoard(JSON.stringify({...board,edition:'unknown'})));
+});

@@ -4,7 +4,8 @@ import type { PublicReport } from '../stage/storytelling';
 export const frame = { width:1080,height:1350 };
 type Box = readonly [number,number,number,number];
 const full:Box=[0,0,1080,1350];
-const geometry: Record<Scene['layout'], { media:Box; x:number; y:number; w:number; bottom:number; dark:boolean; overlay?:boolean; serif?:boolean; size:number }> = {
+type Composition = { media:Box; x:number; y:number; w:number; bottom:number; dark:boolean; overlay?:boolean; serif?:boolean; size:number };
+const geometry: Record<Scene['layout'], Composition> = {
   'portrait-hook':{media:full,x:82,y:752,w:900,bottom:1215,dark:true,overlay:true,serif:true,size:112},
   fullscreen:{media:full,x:80,y:300,w:790,bottom:833,dark:true,overlay:true,size:90},
   'editorial-light':{media:[68,630,944,600],x:72,y:155,w:920,bottom:594,dark:false,serif:true,size:89},
@@ -14,6 +15,29 @@ const geometry: Record<Scene['layout'], { media:Box; x:number; y:number; w:numbe
   reflection:{media:[70,124,940,684],x:72,y:885,w:914,bottom:1258,dark:false,serif:true,size:84},
   closing:{media:[522,0,558,1350],x:64,y:340,w:410,bottom:1208,dark:true,serif:true,size:75},
 };
+const fieldNotes: Record<Scene['layout'], Composition> = {
+  ...geometry,
+  fullscreen:{media:full,x:78,y:935,w:860,bottom:1258,dark:true,overlay:true,serif:true,size:86},
+  'editorial-light':{media:[165,518,845,662],x:78,y:132,w:884,bottom:490,dark:false,serif:true,size:90},
+  'editorial-dark':{media:[0,110,1080,708],x:80,y:916,w:875,bottom:1266,dark:true,serif:true,size:86},
+  'video-first':{media:[0,0,1080,821],x:78,y:912,w:912,bottom:1280,dark:false,serif:true,size:91},
+  'data-story':{media:[630,0,450,1350],x:70,y:220,w:505,bottom:1258,dark:false,serif:true,size:86},
+  reflection:{media:[80,84,880,740],x:120,y:916,w:820,bottom:1266,dark:false,serif:true,size:78},
+  closing:{media:[524,0,556,1350],x:68,y:713,w:397,bottom:1295,dark:true,serif:true,size:66},
+};
+
+function composition(board:Board,scene:Scene) {
+  return (board.edition==='field-notes'?fieldNotes:geometry)[scene.layout];
+}
+
+export function motionPlan(board:Board,index:number) {
+  const scene=board.scenes[index];
+  return {
+    version:1, rectangle:composition(board,scene).media,
+    x:scene.x,y:scene.y,zoom:scene.zoom,start:scene.start,duration:scene.duration,sound:scene.sound,
+  };
+}
+
 type Media = HTMLVideoElement|HTMLImageElement;
 export type Metric = PublicReport['metrics'][number];
 
@@ -40,16 +64,18 @@ function drawMedia(ctx:CanvasRenderingContext2D, media:Media, scene:Scene, box:B
   ctx.restore();
 }
 
-export function drawFrame(canvas:HTMLCanvasElement, board:Board, index:number, media?:Media, metric?:Metric) {
-  const scene=board.scenes[index], ctx=canvas.getContext('2d',{alpha:false});
+export function drawFrame(canvas:HTMLCanvasElement, board:Board, index:number, media?:Media, metric?:Metric, layer=false) {
+  const scene=board.scenes[index], ctx=canvas.getContext('2d',{alpha:layer});
   if (!ctx || !scene) return false;
-  const g=geometry[scene.layout], {ink,paper,accent,midnight,graphite}=board.palette;
+  const g=composition(board,scene), {ink,paper,accent,midnight,graphite}=board.palette;
+  const editorial=board.edition==='field-notes'&&scene.layout!=='portrait-hook';
   const bg=g.dark?(scene.layout==='closing'?graphite:midnight):paper;
   const fg=g.dark?paper:ink;
   ctx.fillStyle=bg; ctx.fillRect(0,0,1080,1350);
-  if (media) drawMedia(ctx,media,scene,g.media);
+  if (layer) ctx.clearRect(...g.media);
+  else if (media) drawMedia(ctx,media,scene,g.media);
   if (g.overlay) {
-    const portrait=scene.layout==='portrait-hook';
+    const portrait=scene.layout==='portrait-hook'||editorial;
     const shade=ctx.createLinearGradient(0,portrait?130:1080,0,portrait?1060:260);
     shade.addColorStop(0,'rgba(0,0,0,0.07)'); shade.addColorStop(.48,'rgba(0,0,0,.40)');
     shade.addColorStop(1,'rgba(0,0,0,'+scene.shade+')');
@@ -66,17 +92,19 @@ export function drawFrame(canvas:HTMLCanvasElement, board:Board, index:number, m
   const bodyTop=g.y+title.lines.length*titleLeading+24;
   ctx.font='40px Arial, sans-serif';
   const body=wrap(ctx,scene.body,g.w);
-  const statHeight=metric?135:0;
+  const statHeight=metric?(editorial?155:135):0;
   const footer=bodyTop+body.lines.length*53+statHeight;
-  const accepted=!!media && !!title.lines.length && !title.over && !body.over && footer<=g.bottom;
+  const accepted=(layer||!!media) && !!title.lines.length && !title.over && !body.over && footer<=g.bottom;
 
-  ctx.fillStyle=accent; ctx.fillRect(g.x,g.y-42,56,7);
+  if (!editorial) {
+    ctx.fillStyle=accent; ctx.fillRect(g.x,g.y-42,56,7);
+  }
   ctx.textBaseline='top'; ctx.fillStyle=fg; ctx.font='bold '+size+'px '+family;
   title.lines.forEach((line,i)=>{
     const y=g.y+i*titleLeading;
     ctx.fillText(line,g.x,y);
     const start=scene.emphasis?line.indexOf(scene.emphasis):-1;
-    if (start>=0) {
+    if (!editorial && start>=0) {
       const left=ctx.measureText(line.slice(0,start)).width;
       ctx.fillStyle=accent; ctx.fillRect(g.x+left,y+size*.96,ctx.measureText(scene.emphasis).width,6); ctx.fillStyle=fg;
     }
@@ -86,17 +114,19 @@ export function drawFrame(canvas:HTMLCanvasElement, board:Board, index:number, m
   if (metric) {
     const y=bodyTop+body.lines.length*53+12;
     const units=metric.currency==='%'||metric.currency==='JPY'?metric.amount:(Number(metric.amount)/100).toFixed(2);
-    ctx.font='bold 67px Arial, sans-serif';
+    ctx.font=editorial?'bold 88px Georgia, serif':'bold 67px Arial, sans-serif';
     const value=units+' '+metric.currency;
     if (ctx.measureText(value).width>g.w) return false;
     ctx.fillText(value,g.x,y);
     if (metric.currency==='%') {
       const extent=Math.min(Math.abs(Number(metric.amount)),100);
-      ctx.fillStyle=fg; ctx.fillRect(g.x,y+91,g.w,2);
-      ctx.fillStyle=accent; ctx.fillRect(g.x+g.w/2+(Number(metric.amount)<0?-g.w*extent/200:0),y+84,g.w*extent/200,15);
+      const axisY=y+(editorial?111:91);
+      ctx.fillStyle=fg; ctx.fillRect(g.x,axisY,g.w,2);
+      ctx.fillStyle=accent; ctx.fillRect(g.x+g.w/2+(Number(metric.amount)<0?-g.w*extent/200:0),axisY-7,g.w*extent/200,15);
+      if (editorial) {ctx.fillStyle=fg; ctx.fillRect(g.x+g.w/2,axisY-10,2,21);}
     }
   }
-  if (scene.caption && media) {
+  if (scene.caption && (layer||media)) {
     const [x,y,w,h]=g.media;
     ctx.font='26px Arial, sans-serif';
     const caption=wrap(ctx,scene.caption,w-52);

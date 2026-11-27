@@ -87,7 +87,7 @@ JS
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
   ffmpeg -hide_banner -loglevel error -framerate 1 -i "$scratch/card-%d.png" \
     -f lavfi -i sine=frequency=440:sample_rate=48000 -t 2 -c:a aac \
-    -vf 'scale=540:540,pad=540:960:0:210:color=0x101c29,fps=12,format=yuv420p,setparams=range=full' -threads 1 -y -c:v libx264 -color_range pc -movflags +faststart -y "$output/storyboard-smoke.mp4"
+    -vf 'scale=540:540,pad=540:960:0:210:color=0x101c29,fps=12,setsar=4/3,format=yuv420p,setparams=range=full' -threads 1 -y -c:v libx264 -color_range pc -movflags +faststart -y "$output/storyboard-smoke.mp4"
   ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames:format=duration \
     -of json "$output/storyboard-smoke.mp4" > "$output/storyboard-smoke.json"
   node --input-type=module - "$output/storyboard-smoke.json" <<'JS'

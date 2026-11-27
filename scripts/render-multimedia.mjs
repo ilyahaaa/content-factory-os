@@ -32,8 +32,11 @@ function run([inputPath, layerPath, planPath, outputPath, ...extra]) {
   const video = source.streams?.[0];
   const overlay = probe(layer, 'stream=codec_name,width,height,pix_fmt').streams?.[0];
   const videoDuration = Number(video?.duration ?? source.format?.duration);
+  const rawAspect = video?.sample_aspect_ratio;
+  const [aspectWidth, aspectHeight] = rawAspect && rawAspect !== 'N/A' ? rawAspect.split(':').map(Number) : [1, 1];
+  const pixelAspect = aspectWidth / aspectHeight;
   if (!video || video.width < 1 || video.height < 1 || video.width > 4096 || video.height > 4096 ||
-    (video.sample_aspect_ratio && !['1:1', 'N/A'].includes(video.sample_aspect_ratio)) ||
+    (!Number.isFinite(pixelAspect) || pixelAspect < 0.25 || pixelAspect > 4) ||
     !Number.isFinite(videoDuration) || videoDuration + 0.0001 < start + duration) {
     throw new Error('Source resolution, aspect ratio or clip bounds are unsupported.');
   }
@@ -42,7 +45,8 @@ function run([inputPath, layerPath, planPath, outputPath, ...extra]) {
   }
 
   const rotation = video.side_data_list?.find(item => item.rotation !== undefined)?.rotation ?? 0;
-  const [sourceWidth, sourceHeight] = Math.abs(rotation) % 180 === 90 ? [video.height, video.width] : [video.width, video.height];
+  const displayWidth = video.width * pixelAspect;
+  const [sourceWidth, sourceHeight] = Math.abs(rotation) % 180 === 90 ? [video.height, displayWidth] : [displayWidth, video.height];
   const scale = Math.max(width / sourceWidth, height / sourceHeight) * zoom;
   const scaledWidth = Math.ceil(sourceWidth * scale);
   const scaledHeight = Math.ceil(sourceHeight * scale);

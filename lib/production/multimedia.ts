@@ -60,12 +60,13 @@ export function issues(board:Board, assets:Asset[]) {
   });
   return errors;
 }
-export function storyPrompt(language:'en'|'ru') {
+export function storyPrompt(language:'en'|'ru', brand:Pick<Board,'edition'|'brandVersion'|'palette'>=emptyBoard()) {
+  const {edition,brandVersion,palette}=brand;
   return JSON.stringify({
     instructions:['Draft 6–10 documentary scenes about one person or concrete event. Use one idea per scene.',
       language==='en'?'Write the captions in English.':'Write the captions in Russian.',
       'Use only supplied facts. Leave asset and metric empty (empty string and null respectively). Do not invent sources or footage.',
-      'Return only the storyboard JSON.'],
-    roles,layouts,schema:emptyBoard(),
+      'Keep the selected edition, palette and brand version. Return only the storyboard JSON.'],
+    roles,layouts,schema:{...emptyBoard(),edition,brandVersion,palette},
   },null,2);
 }

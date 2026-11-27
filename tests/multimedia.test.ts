@@ -18,6 +18,8 @@ test('flags missing assets and poor contrast before visual approval',()=>{
   assert.equal(issues(board,[]).length,3);
   assert.ok(ratio('#F4F1E8','#142433')>4.5);
   assert.match(storyPrompt('en'),/English/);
+  const projectBrand={...emptyBoard(),brandVersion:12,palette:{...emptyBoard().palette,accent:'#305090'}};
+  assert.deepEqual(JSON.parse(storyPrompt('en',projectBrand)).schema,projectBrand);
 });
 
 test('a saved first-edition storyboard stays on its original layout until explicitly changed',()=>{

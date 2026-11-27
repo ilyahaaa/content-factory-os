@@ -232,8 +232,7 @@ export function MultimediaEditor({scope,publication,record,initialBoard,assets,m
           : renderJob?.state==='queued'||renderJob?.state==='running' ? <p role="status">
               {renderJob.state==='queued'?'MP4 в очереди':'Облако рендерит MP4'}</p>
           : role!=='reviewer'&&<button type="button" className="button primary" disabled={!ready||busy||dirty||!record} onClick={()=>queueRender([index])}>
-            {bundleReady&&<button type="button" className="button secondary" disabled={busy} onClick={()=>downloadBundle(false)}>Скачать ZIP с PNG</button>}
-      {renderJob?.state==='failed'?'Повторить облачный рендер':'Рендерить MP4 в облаке'}</button>}
+            {renderJob?.state==='failed'?'Повторить облачный рендер':'Рендерить MP4 в облаке'}</button>}
       </div>}
       {storage&&record&&!dirty&&!warnings.length&&<div className="action-row">
         {missing.length>0&&role!=='reviewer'&&<button type="button" className="button secondary" disabled={busy}
@@ -300,10 +299,14 @@ export function MultimediaEditor({scope,publication,record,initialBoard,assets,m
           <label className="field">Эпизод<input value={board.episode} onChange={e=>setBoard({...board,episode:e.target.value})}/></label>
         </details>
         <details className="audit"><summary>Ручной импорт ChatGPT</summary>
-          <label className="field">Промпт для копирования<textarea rows={5} readOnly value={storyPrompt(language)}/></label>
+          <label className="field">Промпт для копирования<textarea rows={5} readOnly value={storyPrompt(language,board)}/></label>
           <label className="field">Раскадровка JSON<textarea name="storyboard-import" rows={5} maxLength={32000} value={imported} onChange={e=>setImported(e.target.value)}/></label>
           <button type="button" className="button secondary" onClick={()=>{
-            try {setBoard(parseBoard(imported));setIndex(0);setChecked(false);setError('');}
+            try {
+              const parsed=parseBoard(imported);
+              setBoard({...parsed,edition:board.edition,brandVersion:board.brandVersion,palette:board.palette});
+              setIndex(0);setChecked(false);setError('');
+            }
             catch {setError('Не удалось импортировать раскадровку. Проверьте схему JSON.');}
           }}>Импортировать раскадровку</button>
         </details>

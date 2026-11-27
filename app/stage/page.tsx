@@ -23,7 +23,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   if (session.status === 'unavailable') return <StageUnavailable />;
 
   const repo = stageRepository(session.client, session.userId);
-  const { org, project, publication, view, step, tab, item } = await searchParams;
+  const { org, project, publication, view, step, tab, item, template } = await searchParams;
   let data;
   try {
     const organizations = await repo.organizations();
@@ -96,11 +96,11 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
       {workspace && scope && <>
         <ProjectNavigation scope={scope} view={section} canTriage={workspace.role !== 'reviewer'} />
         {section === 'inbox' && <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />}
-        {section === 'storytelling' && <Storytelling client={session.client} scope={scope} role={workspace.role} tab={tab} selected={item} />}
+        {section === 'storytelling' && <Storytelling client={session.client} scope={scope} role={workspace.role} tab={tab} selected={item} template={template} />}
         {section === 'visual' && workspace.selected?.format === 'Carousel' &&
           <Multimedia scope={scope} item={workspace.selected} client={session.client} role={workspace.role} brand={workspace.brand} report={linked} />}
         {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} linked={linked} />}
-        {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} />
+        {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} timeZone={workspace.project.editorial_timezone} />
               <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}
         {(section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
           <ProjectOverview repo={repo} scope={scope} view={section} />}

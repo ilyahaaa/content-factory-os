@@ -2,7 +2,7 @@ export type StoryKind = 'series' | 'goal' | 'report';
 export type StoryContent = Record<string, unknown>;
 export type StoryVersion = {
   tenant_id: string; project_id: string; kind: StoryKind; stream: string; revision: number;
-  strategy_version: number; content: StoryContent; created_by: string; created_at: string;
+  strategy_version: number; currency_version:number|null; content: StoryContent; created_by: string; created_at: string;
   approved_by: string | null; approved_at: string | null;
 };
 export type PublicReport = { version: number; start: string; end: string;
@@ -93,4 +93,11 @@ export function parsePublicLayout(input: string, revision: number): number[] {
     throw new Error('Импорт должен содержать только версию схемы, версию отчёта и порядок карточек.');
   }
   return data.order;
+}
+
+export function minorText(amount: string) {
+  if (!/^-?\d+$/.test(amount)) return '';
+  const negative=amount[0]==='-';
+  const digits=(negative?amount.slice(1):amount).padStart(3,'0');
+  return (negative?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2);
 }

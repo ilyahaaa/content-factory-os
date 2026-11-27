@@ -1,5 +1,5 @@
 import type { Board, Scene } from './multimedia';
-import type { PublicReport } from '../stage/storytelling';
+import { minorText, type PublicReport } from '../stage/storytelling';
 
 export const frame = { width:1080,height:1350 };
 type Box = readonly [number,number,number,number];
@@ -113,7 +113,7 @@ export function drawFrame(canvas:HTMLCanvasElement, board:Board, index:number, m
   body.lines.forEach((line,i)=>ctx.fillText(line,g.x,bodyTop+i*53));
   if (metric) {
     const y=bodyTop+body.lines.length*53+12;
-    const units=metric.currency==='%'||metric.currency==='JPY'?metric.amount:(Number(metric.amount)/100).toFixed(2);
+    const units=metric.currency==='%'||metric.currency==='JPY'?metric.amount:minorText(metric.amount);
     ctx.font=editorial?'bold 88px Georgia, serif':'bold 67px Arial, sans-serif';
     const value=units+' '+metric.currency;
     if (ctx.measureText(value).width>g.w) return false;

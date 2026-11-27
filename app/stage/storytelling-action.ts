@@ -19,7 +19,7 @@ export async function writeStory(scope: Scope, kind: StoryKind, stream: string |
   const id = stream ?? randomUUID();
   const args = { p_tenant: scope.tenant, p_project: scope.project, p_stream: id, p_revision: revision };
   let error;
-  let values;
+  let values: Record<string,string>|undefined;
   if (operation === 'save') {
     const raw = form.get('content');
     if (typeof raw !== 'string' || raw.length > 48000) return { error: 'Документ слишком большой.' };
@@ -32,7 +32,13 @@ export async function writeStory(scope: Scope, kind: StoryKind, stream: string |
         values = { ...values, metrics_csv: csv };
         content.metrics = parseMetricsCsv(csv);
       }
-      ({ error } = await session.client.rpc('cfos_storytelling_save', { ...args, p_kind: kind, p_content: content }));
+      const selected=form.get('currency_version');
+      if (kind==='report'&&typeof selected==='string'&&selected) {
+        if (!/^[1-9]\d{0,8}$/.test(selected)) throw new Error('Выберите сохранённую версию курса.');
+        values={...values,currency_version:selected};
+      }
+      ({ error } = await session.client.rpc('cfos_storytelling_save', { ...args, p_kind: kind, p_content: content,
+        ...(values.currency_version?{p_currency_version:Number(values.currency_version)}:{}) }));
     } catch (cause) {
       return { error: cause instanceof SyntaxError ? 'Введите корректный объект JSON.'
         : cause instanceof Error && cause.message ? cause.message : 'Введите корректный объект JSON.', values };

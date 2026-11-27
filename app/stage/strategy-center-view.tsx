@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import type { ProjectStrategy, Role, Scope, StrategyEvent } from '../../lib/stage/database';
+import type { CurrencyVersion } from '../../lib/stage/currency';
+import type { Database, ProjectStrategy, Role, Scope, StrategyEvent } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
 import { compareCompetitors, discoverySteps, jsonFields, monitoringFields, nextMonitorDate, researchPrompt, strategyFromBrand, strategyStatus, type StrategyContent,
   type StrategyVersion } from '../../lib/stage/strategy-center';
 import { StageForm, Submit } from './forms';
 import { writeStrategyCenter } from './strategy-center-action';
+import { ReleaseControls } from './release-controls';
 
 function valueFor(content: StrategyContent, field: string) {
   const value = content[field];
@@ -31,9 +33,10 @@ function VersionActions({ scope, item, step, role }: { scope: Scope; item: Strat
   </>;
 }
 
-export function StrategyCenterView({ strategies, weeks, events, accounts, monitor, approved, active, scope, role, brand, requestedStep }: {
+export function StrategyCenterView({ strategies, weeks, events, accounts, monitor, approved, active, scope, role, brand, requestedStep, currency, ownerTime, today }: {
   strategies: StrategyVersion[]; weeks: StrategyVersion[]; events: StrategyEvent[];
   accounts?: StrategyVersion; active?: StrategyVersion; monitor: StrategyVersion[]; approved: StrategyVersion[]; scope: Scope; role: Role; brand: ProjectStrategy; requestedStep: unknown;
+  currency?:CurrencyVersion;ownerTime:Database['public']['Tables']['owner_editorial_time']['Row'][];today:string;
 }) {
   const strategy = strategies[0];
   const week = weeks[0];
@@ -53,12 +56,18 @@ export function StrategyCenterView({ strategies, weeks, events, accounts, monito
   const accountsReady = active && accounts?.content.strategy_version === String(active.version);
   const writeAccounts = writeStrategyCenter.bind(null, scope, 'accounts', accounts?.version ?? 0, step);
   const canEdit = role !== 'reviewer';
+  const stagedWeek=active && week?.content.strategy_version!==String(active.version) &&
+    typeof active.content.blueprint_week_start==='string'?active.content:undefined;
+  const currencyRows=active?.content.blueprint_currency;
+  const blueprintCurrency=Array.isArray(currencyRows)?currencyRows[0]:undefined;
   return <section className="panel detail-panel stage-project">
     <h2>Стратегический центр</h2>
     <nav aria-label="Этапы запуска" className="stage-project-nav">
       {discoverySteps.map(({ title }, index) => <Link key={title} href={navigation + '&step=' + String(index + 1)}
         className="button secondary" aria-current={step === index ? 'step' : undefined}>{title}</Link>)}
     </nav>
+    {role==='owner'&&<ReleaseControls scope={scope} strategyVersion={strategy?.version??0} currency={currency}
+      blueprintCurrency={blueprintCurrency} history={ownerTime} today={today} openStep={step===8} />}
     <h3>{section.title}</h3>
     {strategy && <p>Стратегия · версия {strategy.version} · {strategyStatus[strategy.status]}
       {active && active.version !== strategy.version && <> · Действует утверждённая версия {active.version}</>}</p>}
@@ -86,6 +95,12 @@ export function StrategyCenterView({ strategies, weeks, events, accounts, monito
           <dt>{label}</dt><dd style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{valueFor(content, field) || '—'}</dd>
         </div>)}</dl>)}
     {step === 6 && <>
+      {content.blueprint_schema==='1'&&<details className="audit"><summary>Проверить импортированный Blueprint v1</summary>
+        <p>Режим роста — {valueFor(content,'growth')}. Проверьте редакционные границы, план, валюты и язык карточек.</p>
+        {(['blueprint_author_dna','blueprint_brand','blueprint_series','blueprint_growth','blueprint_currency'] as const).map((key,index)=>
+          <details key={key} className="audit"><summary>{['Author DNA','Brand Book','Постоянные сериалы','Режимы роста','Правила валют'][index]}</summary>
+            <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{valueFor(content,key)}</pre></details>)}
+      </details>}
       {missing.length > 0 && <p>Осталось заполнить: {missing.map(([, label]) => label).join(', ')}.</p>}
       {strategy && <VersionActions scope={scope} item={strategy} step={step} role={role} />}
     </>}
@@ -96,10 +111,10 @@ export function StrategyCenterView({ strategies, weeks, events, accounts, monito
           <input name="strategy_version" type="hidden" value={active.version} />
           <p>Стратегия версии {active.version}</p>
           <p>Цель по объёму — {valueFor(active.content, 'daily_target')} публикаций в день по всем площадкам.</p>
-          <label className="field">Начало недели<input name="week_start" type="date" required defaultValue={values.week_start ?? week?.content.week_start as string} /></label>
+          <label className="field">Начало недели<input name="week_start" type="date" required defaultValue={values.week_start ?? valueFor(stagedWeek??week?.content??{},stagedWeek?'blueprint_week_start':'week_start')} /></label>
           <label className="field">Материалы недели · JSON
             <small>Поля записи — {jsonFields.entries.join(', ')}. Необязательное поле — experiment.</small>
-            <textarea name="entries" rows={10} required defaultValue={values.entries ?? valueFor(week?.content ?? {}, 'entries')} />
+            <textarea name="entries" rows={10} required defaultValue={values.entries ?? valueFor(stagedWeek??week?.content??{},stagedWeek?'blueprint_week':'entries')} />
           </label>
           <Submit operation="save">Сохранить недельный план</Submit>
         </>}</StageForm>}

@@ -1,17 +1,19 @@
 'use client';
 
 import { useState } from 'react';
+import { convertMinor, type CurrencyVersion } from '../../lib/stage/currency';
 import type { Role, Scope } from '../../lib/stage/database';
-import { goalProgress, investmentResult, debtPayment, payoffMonths, cashResult, storyLabels, storyTemplates,
-  type PublicReport, type StoryKind, type StoryVersion } from '../../lib/stage/storytelling';
+import { goalProgress, investmentResult, debtPayment, payoffMonths, cashResult, minorText, storyLabels, storyTemplates,
+  type PublicReport, type StoryContent, type StoryKind, type StoryVersion } from '../../lib/stage/storytelling';
 import { StageForm, Submit } from './forms';
 import { writeStory } from './storytelling-action';
 
-export function StoryEditor({ scope, kind, item, projection, role }: {
-  scope: Scope; kind: StoryKind; item?: StoryVersion; projection?: PublicReport | null; role: Role;
+export function StoryEditor({ scope, kind, item, projection, role, currencies, initial }: {
+  scope: Scope; kind: StoryKind; item?: StoryVersion; projection?: PublicReport | null; role: Role; currencies:CurrencyVersion[];initial?:StoryContent;
 }) {
   const action = writeStory.bind(null, scope, kind, item?.stream ?? null, item?.revision ?? 0);
   const progress = kind === 'goal' && item ? goalProgress(item.content) : null;
+  const pinned=currencies.find(rate=>rate.version===item?.currency_version);
   return <>
     {item && <p>Версия {item.revision} · стратегия {item.strategy_version}
       {kind === 'report' && (item.approved_at ? ' · Утверждено' : ' · Черновик')}</p>}
@@ -23,14 +25,20 @@ export function StoryEditor({ scope, kind, item, projection, role }: {
     <StageForm key={item?.stream + '/' + String(item?.revision)} action={action}>{values => <>
       <label className="field">{storyLabels[kind]} · JSON
         <textarea name="content" rows={16} required maxLength={48000}
-          defaultValue={values.content ?? JSON.stringify(item?.content ?? storyTemplates[kind], null, 2)} />
+          defaultValue={values.content ?? JSON.stringify(item?.content ?? initial ?? storyTemplates[kind], null, 2)} />
       </label>
       {kind === 'report' && <label className="field">Показатели CSV · необязательно
         <textarea name="metrics_csv" rows={4} maxLength={16000} defaultValue={values.metrics_csv}
           placeholder="code,currency,amount,mode,rounding,baseline" />
       </label>}
       {kind === 'report' && <p>Суммы вводятся целыми строками в минимальных единицах валюты. Для rounded укажите rounding,
-        для percentage — baseline. По умолчанию шаблон использует private. Даже округлённое значение может раскрывать чувствительный факт.</p>}
+        для percentage — baseline. Указывайте отдельными строками debt_change (фактическое изменение долга), contributions,
+        interest, investment_result и fx_revaluation. По умолчанию шаблон использует private. Даже округлённое значение может раскрывать чувствительный факт.</p>}
+      {kind==='report'&&currencies.length>0&&<label className="field">Версия валют и курса отчёта
+        <select name="currency_version" defaultValue={values.currency_version??pinned?.version??currencies[0].version}>
+          {currencies.map(rate=><option key={rate.version} value={rate.version}>v{rate.version} · {rate.rate_date} · {rate.public_currency}</option>)}
+        </select>
+      </label>}
       <Submit operation="save">Сохранить версию</Submit>
     </>}</StageForm>
     {kind === 'report' && item && !item.approved_at && role === 'owner' && <StageForm action={action}>{() =>
@@ -58,8 +66,26 @@ export function StoryEditor({ scope, kind, item, projection, role }: {
         <Submit operation="produce">Создать защищённый черновик</Submit>
       </>}</StageForm>}
     </>}
+    {pinned&&item&&<InternalReporting item={item} rate={pinned}/>}
     {kind === 'report' && <FinancialCalculator />}
   </>;
+}
+
+function InternalReporting({item,rate}:{item:StoryVersion;rate:CurrencyVersion}) {
+  if (!Array.isArray(item.content.metrics)) return null;
+  const targets=rate.reporting_currency==='RUB/USD'?['RUB','USD'] as const:[rate.reporting_currency];
+  return <details className="audit"><summary>Внутренние суммы и курс версии {rate.version}</summary>
+    <p>{rate.rate_date} · {rate.rub_per_usd} RUB за 1 USD · {rate.source==='cbr'?'ЦБ РФ':'проверенный ручной ввод'}.{' '}
+      <a href={rate.source_url} rel="noreferrer">Источник курса</a></p>
+    <p>Исходные суммы остаются в отчёте. Суммы ниже предназначены для внутреннего учёта.</p>
+    <ul>{item.content.metrics.map((metric,i)=>{
+      if (metric.currency!=='RUB'&&metric.currency!=='USD') return null;
+      if (typeof metric.amount!=='string'||!(/^-?\d{1,15}$/.test(metric.amount))) return null;
+      const original=metric.currency;
+      return <li key={i}>{metric.code} · {targets.map(target=>minorText(
+        convertMinor(BigInt(metric.amount),original,target,rate.rub_per_usd).toString())+' '+target).join(' / ')}</li>;
+    })}</ul>
+  </details>;
 }
 
 const calculatorFields = {

@@ -184,4 +184,59 @@ select pg_temp.assert_true(public.cfos_media_claim(:'tenant',:'project') is null
 set local role authenticated;
 select pg_temp.assert_true((select state='failed' and detail='timeout' from public.private_media_jobs where id=:'render'),'Timed-out job did not become failed');
 \endif
+\if :{?rc}
+\set dated '60000000-0000-0000-0000-000000000040'
+\set rates1 'https://www.cbr.ru/scripts/XML_daily.asp?date_req=29/12/2024'
+\set rates2 'https://www.cbr.ru/scripts/XML_daily.asp?date_req=10/01/2025'
+\set report_fx '{"period":"week","start":"2026-11-23","end":"2026-11-25","sources":["PRIVATE SOURCE"],"metrics":[{"code":"debt","currency":"RUB","mode":"private","amount":"91300039"},{"code":"debt_change","currency":"RUB","mode":"exact","amount":"-10000000"},{"code":"contributions","currency":"USD","mode":"rounded","amount":"14400","rounding":"1000"},{"code":"interest","currency":"USD","mode":"exact","amount":"125"},{"code":"investment_result","currency":"RUB","mode":"percentage","amount":"120","baseline":"100"},{"code":"fx_revaluation","currency":"USD","mode":"excluded","amount":"5549713"}]}'
+select public.cfos_apply_publication(:'tenant',:'project','create',p_title=>'Pre-FX price fixture',p_format=>'Threads text',p_initial_status=>'draft') as old_price \gset
+select public.cfos_apply_publication(:'tenant',:'project','edit',:'old_price',1,'Pre-FX price fixture','It cost 300 RUB','Threads text');
+select public.cfos_apply_publication(:'tenant',:'project','submit',:'old_price',2);
+select public.cfos_apply_publication(:'tenant',:'project','approve',:'old_price',3);
+select public.cfos_apply_publication(:'tenant',:'project','schedule',:'old_price',4,p_date=>'2026-11-25');
+select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant',:'project',:'old_price',5) is not null,'Pre-FX release lost');
+select pg_temp.assert_true(public.cfos_currency_save(:'tenant',:'project',0,'RUB','RUB/USD','USD','cbr','2024-12-29','101.6797',:'rates1',500)=1,'Missing FX version');
+select pg_temp.assert_true(public.cfos_strategy_launch_export(:'tenant',:'project',:'old_price',5) is null and
+  public.cfos_approved_export(:'tenant',:'project',:'old_price',5)->>'body'='It cost 300 RUB','Old snapshot changed or entered USD release');
+select pg_temp.assert_error(format('select cfos_currency_save(%L,%L,0,%L,%L,%L,%L,%L,%L,%L,500)',
+  :'tenant',:'project','RUB','RUB/USD','USD','cbr','2024-12-29','101.6797',:'rates1'),'40001');
+select pg_temp.assert_true(public.cfos_owner_time_save(:'tenant',:'project','2026-01-02',36,29),'Owner time not saved');
+select pg_temp.assert_true(public.cfos_owner_time_save(:'tenant',:'project','2026-01-02',42,31),'Owner time not updated');
+select pg_temp.assert_true((select count(*)=1 and max(minutes)=42 and max(operations)=31 from public.owner_editorial_time where project_id=:'project'),'Daily time was duplicated');
+select pg_temp.assert_error(format('select cfos_story_produce(%L,%L,%L,1,%L)',:'tenant',:'project',:'report_stream','Reels storyboard'),'23514');
+select pg_temp.assert_true(public.cfos_storytelling_save(:'tenant',:'project','report',:'dated',0,:'report_fx')=1,'Initial currency report');
+select pg_temp.assert_true(public.cfos_story_public_report(:'tenant',:'project',:'dated',1) is null,'Unapproved currency report read');
+select public.cfos_storytelling_approve(:'tenant',:'project',:'dated',1);
+select public.cfos_story_public_report(:'tenant',:'project',:'dated',1) as historical \gset
+select pg_temp.assert_true((:'historical'::jsonb->'metrics'->0->>'amount')='-98500' and
+  (:'historical'::jsonb->'metrics'->0->>'mode')='rounded' and
+  (:'historical'::jsonb->'metrics'->1->>'amount')='14000' and
+  (:'historical'::jsonb->'metrics'->2->>'amount')='125' and
+  (:'historical'::jsonb->'metrics'->3->>'amount')='20.0' and
+  jsonb_array_length(:'historical'::jsonb->'metrics')=4 and
+  :'historical' !~ 'PRIVATE|91300039|5549713|baseline|rub_per_usd|2024-12-29|RUB', 'Converted public projection leaked or rounded incorrectly');
+select public.cfos_story_produce(:'tenant',:'project',:'dated',1,'Threads text') as forex_publication \gset
+select pg_temp.assert_true((select body ~ 'Actual change in debt - -985.00 USD' and body ~ 'Interest - 1.25 USD'
+  from public.publications where id=:'forex_publication'),'Approved USD did not reach publication copy');
+select pg_temp.assert_true(public.cfos_currency_save(:'tenant',:'project',1,'RUB','RUB/USD','USD','manual','2025-01-10','102.2911',:'rates2',500)=2,'Manual rate version not saved');
+select pg_temp.assert_true(public.cfos_storytelling_save(:'tenant',:'project','report',:'dated',1,:'report_fx',2)=2,'Change of rate did not create a report revision');
+select public.cfos_storytelling_approve(:'tenant',:'project',:'dated',2);
+select pg_temp.assert_true(public.cfos_story_public_report(:'tenant',:'project',:'dated',1)=:'historical'::jsonb and
+  public.cfos_story_public_report(:'tenant',:'project',:'dated',2)->'metrics'->0->>'amount'='-98000','Historical snapshot changed');
+select pg_temp.assert_true((select currency_version=1 from public.storytelling_versions
+  where project_id=:'project' and stream=:'dated' and revision=1),'Report lost its original rate version');
+select pg_temp.assert_error(format('select cfos_storytelling_save(%L,%L,%L,%L,2,%L,2)',:'tenant',:'project','report',:'dated',
+  :'report_fx'::jsonb || '{"start":"2025-01-01","end":"2025-01-09"}'),'22023');
+select public.cfos_apply_publication(:'tenant',:'project','create',p_title=>'Price fixture',p_format=>'Threads text',p_initial_status=>'draft') as price \gset
+select public.cfos_apply_publication(:'tenant',:'project','edit',:'price',1,'Price fixture','It cost 300 рублей','Threads text');
+select pg_temp.assert_error(format('select cfos_apply_publication(%L,%L,%L,%L,2)',:'tenant',:'project','submit',:'price'),'23514');
+select set_config('request.jwt.claims', json_build_object('sub', :'editor')::text, true);
+select pg_temp.assert_true((select count(*)=0 from public.owner_editorial_time where project_id=:'project'),'Owner time leaked to editor');
+select pg_temp.assert_error(format('select cfos_owner_time_save(%L,%L,%L,60,20)',:'tenant',:'project','2026-01-02'),'42501');
+select pg_temp.assert_error(format('select cfos_currency_save(%L,%L,2,%L,%L,%L,%L,%L,%L,%L,500)',
+  :'tenant',:'project','RUB','RUB/USD','USD','manual','2025-01-10','102.2911',:'rates2'),'42501');
+select set_config('request.jwt.claims', json_build_object('sub', :'outsider')::text, true);
+select pg_temp.assert_true((select count(*)=0 from public.project_currency_versions where project_id=:'project'),'Historical rate leaked across organizations');
+select pg_temp.assert_true(public.cfos_story_public_report(:'tenant',:'project',:'dated',2) is null,'Converted report crossed organizations');
+\endif
 rollback;

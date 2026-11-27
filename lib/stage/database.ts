@@ -6,6 +6,7 @@ export type MediaJob = { tenant_id:string;project_id:string;id:string;asset:stri
 import type { Asset, Board } from '../production/multimedia';
 import type { PublicReport, StoryContent, StoryKind, StoryVersion } from './storytelling';
 import type { StrategyContent, StrategyKind, StrategyVersion } from './strategy-center';
+import type { CurrencyVersion } from './currency';
 import type { DailyMetrics } from './metrics';
 import type { ProjectTemplate } from './project-template';
 import type { formats, Status } from '../../app/workflow.ts';
@@ -73,6 +74,8 @@ export type Database = {
   public: {
     Tables: {
       tenants: ReadOnlyTable<Tenant>;
+      project_currency_versions: ReadOnlyTable<CurrencyVersion>;
+      owner_editorial_time: ReadOnlyTable<{tenant_id:string;project_id:string;owner_id:string;day:string;minutes:number;operations:number}>;
       private_media_uploads: ReadOnlyTable<MediaUpload>;
       private_media_jobs: ReadOnlyTable<MediaJob>;
       multimedia_assets: ReadOnlyTable<Asset & { tenant_id:string;project_id:string;created_at:string }>;
@@ -100,6 +103,13 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      cfos_currency_save: {
+        Args:{p_tenant:string;p_project:string;p_version:number;p_base:string;p_reporting:string;p_public:string;
+          p_source:string;p_date:string;p_rate:string;p_url:string;p_step:number}; Returns:number
+      };
+      cfos_owner_time_save: {
+        Args:{p_tenant:string;p_project:string;p_day:string;p_minutes:number;p_operations:number}; Returns:boolean
+      };
       cfos_media_reserve: { Args:{p_tenant:string;p_project:string;p_asset:string;p_name:string;p_tags:string;p_rights:string;
         p_mime:string;p_bytes:number}; Returns:string };
       cfos_media_uploaded: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:boolean };
@@ -113,7 +123,7 @@ export type Database = {
       cfos_media_read: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:string|null };
       cfos_media_clear: { Args:{p_tenant:string;p_project:string;p_asset:string}; Returns:boolean };
       cfos_storytelling_save: { Args: { p_tenant: string; p_project: string; p_kind: StoryKind;
-        p_stream: string; p_revision: number; p_content: StoryContent }; Returns: number };
+        p_stream: string; p_revision: number; p_content: StoryContent; p_currency_version?:number }; Returns: number };
       cfos_storytelling_approve: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number }; Returns: number };
       cfos_story_public_report: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number }; Returns: PublicReport | null };
       cfos_story_produce: { Args: { p_tenant: string; p_project: string; p_stream: string; p_revision: number; p_format: string; p_order?: number[] }; Returns: string };

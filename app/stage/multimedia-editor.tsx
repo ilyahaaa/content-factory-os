@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { MediaJob, MediaUpload, Role, Scope, VisualRecord } from '../../lib/stage/database';
-import { emptyBoard, emptyScene, issues, layouts, parseBoard, roles, storyPrompt, type Asset, type Scene } from '../../lib/production/multimedia';
+import { emptyBoard, emptyScene, issues, layouts, parseBoard, roles, storyPrompt, type Asset, type Board, type Scene } from '../../lib/production/multimedia';
 import { drawFrame, frame, loadMedia, motionPlan, recordFrame, seek, type Metric } from '../../lib/production/multimedia-render';
 import { visualAction } from './multimedia-actions';
 import { StageForm, Submit } from './forms';
@@ -30,12 +30,12 @@ function download(blob:Blob,name:string) {
   setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
 
-export function MultimediaEditor({scope,publication,record,assets,metrics,role,language,editable,storage,jobs}: {
-  scope:Scope;publication:string;record?:VisualRecord;assets:Asset[];metrics:Metric[];
+export function MultimediaEditor({scope,publication,record,initialBoard,assets,metrics,role,language,editable,storage,jobs}: {
+  scope:Scope;publication:string;record?:VisualRecord;initialBoard?:Board;assets:Asset[];metrics:Metric[];
   role:Role;language:'en'|'ru';editable:boolean;storage:boolean;jobs:MediaJob[];
 }) {
   const router=useRouter();
-  const [board,setBoard]=useState(record?.board??emptyBoard);
+  const [board,setBoard]=useState(record?.board??initialBoard??emptyBoard);
   const [index,setIndex]=useState(0);
   const [imported,setImported]=useState('');
   const [error,setError]=useState('');
@@ -51,7 +51,7 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
   const url=asset?assetUrl(scope,asset.id):'';
   const video=asset?.mime==='video/mp4';
   const action=visualAction.bind(null,scope,publication,record?.version??0);
-  const dirty=JSON.stringify(board)!==JSON.stringify(record?.board??emptyBoard());
+  const dirty=JSON.stringify(board)!==JSON.stringify(record?.board??initialBoard??emptyBoard());
   const canEdit=editable&&role!=='reviewer';
   const warnings=issues(board,assets);
 
@@ -139,7 +139,8 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
   const currentJobs=jobs.filter(job=>job.board_version===record?.version);
   const matches=(i:number)=>currentJobs.find(job=>job.scene_index===i);
   const missing=videoIndices.filter(i=>!matches(i)||matches(i)?.state==='failed');
-  const allReady=!!record&&!dirty&&!warnings.length&&videoIndices.every(i=>matches(i)?.state==='ready');
+  const bundleReady=!!record&&!dirty&&!warnings.length;
+  const allReady=bundleReady&&videoIndices.every(i=>matches(i)?.state==='ready');
 
   function sceneCanvas(i:number, source?:Awaited<ReturnType<typeof loadMedia>>, layer=false) {
     const output=document.createElement('canvas');
@@ -164,8 +165,8 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
     finally {router.refresh();setBusy(false);}
   }
 
-  async function downloadBundle() {
-    if (!allReady || !record) return;
+  async function downloadBundle(includeVideo:boolean) {
+    if (!bundleReady || !record || (includeVideo&&!allReady)) return;
     setError('');setBusy(true);
     try {
       const files:Record<string,Uint8Array>={};
@@ -182,7 +183,7 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
         const source=await loadMedia(assetUrl(scope,input.id),input.mime==='video/mp4',piece.start);
         await append(name+'.png',await sceneCanvas(i,source));
         const job=matches(i);
-        if (job?.state==='ready') {
+        if (includeVideo && job?.state==='ready') {
           const response=await fetch(fileLink(scope,job.id,'render.mp4'),{cache:'no-store',signal:AbortSignal.timeout(30000)});
           if (!response.ok) throw new Error('Скачивание MP4 прервано. Попробуйте ещё раз.');
           await append(name+'.mp4',await response.blob());
@@ -190,7 +191,7 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
       }
       const {zipSync}=await import('fflate');
       const archive=zipSync(files,{level:0});
-      download(new Blob([Uint8Array.from(archive)],{type:'application/zip'}),'carousel-v'+record.version+'.zip');
+      download(new Blob([Uint8Array.from(archive)],{type:'application/zip'}),'carousel-v'+record.version+(includeVideo?'':'-png')+'.zip');
     } catch (cause) {setError(cause instanceof Error?cause.message:'Комплект недоступен.');}
     finally {setBusy(false);}
   }
@@ -231,13 +232,15 @@ export function MultimediaEditor({scope,publication,record,assets,metrics,role,l
           : renderJob?.state==='queued'||renderJob?.state==='running' ? <p role="status">
               {renderJob.state==='queued'?'MP4 в очереди':'Облако рендерит MP4'}</p>
           : role!=='reviewer'&&<button type="button" className="button primary" disabled={!ready||busy||dirty||!record} onClick={()=>queueRender([index])}>
-            {renderJob?.state==='failed'?'Повторить облачный рендер':'Рендерить MP4 в облаке'}</button>}
+            {bundleReady&&<button type="button" className="button secondary" disabled={busy} onClick={()=>downloadBundle(false)}>Скачать ZIP с PNG</button>}
+      {renderJob?.state==='failed'?'Повторить облачный рендер':'Рендерить MP4 в облаке'}</button>}
       </div>}
       {storage&&record&&!dirty&&!warnings.length&&<div className="action-row">
         {missing.length>0&&role!=='reviewer'&&<button type="button" className="button secondary" disabled={busy}
           onClick={()=>queueRender(missing)}>Подготовить все видео ({missing.length})</button>}
-        {allReady&&<button type="button" className="button primary" disabled={busy} onClick={downloadBundle}>Скачать комплект ZIP</button>}
+        {allReady&&videoIndices.length>0&&<button type="button" className="button primary" disabled={busy} onClick={()=>downloadBundle(true)}>Скачать комплект ZIP</button>}
       </div>}
+      {bundleReady&&<button type="button" className="button secondary" disabled={busy} onClick={()=>downloadBundle(false)}>Скачать ZIP с PNG</button>}
       {renderJob?.state==='failed'&&<p role="alert">{renderJob.detail==='timeout'?'Истёк срок обработки.'
         :renderJob.detail==='transport'?'Воркер не получил файл.':'Воркер не принял параметры файла.'}</p>}
       {video&&asset?.cleared&&<details className="audit"><summary>Материалы для плавного MP4</summary>

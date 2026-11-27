@@ -35,7 +35,7 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
   }
 
   async function project(scope: Scope) {
-    return result(await client.from('projects').select('id, name')
+    return result(await client.from('projects').select('id, name, editorial_timezone')
       .eq('tenant_id', scope.tenant).eq('id', scope.project).maybeSingle());
   }
 

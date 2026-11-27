@@ -26,9 +26,10 @@ strategy_migration=supabase/migrations/20261125120000_strategy_center.sql
 storytelling_migration=supabase/migrations/20261126090000_storytelling.sql
 multimedia_migration=supabase/migrations/20261126160000_multimedia.sql
 private_media_migration=supabase/migrations/20261127120000_private_media.sql
+rc_migration=supabase/migrations/20261127150000_release_candidate.sql
 apply_production_migrations() {
   for migration in "${migrations[@]}"; do
-    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" && "$migration" != "$strategy_migration" && "$migration" != "$storytelling_migration" && "$migration" != "$multimedia_migration" && "$migration" != "$private_media_migration" ]]; then
+    if [[ "$migration" != "$stage_migration" && "$migration" != "$inbox_migration" && "$migration" != "$strategy_migration" && "$migration" != "$storytelling_migration" && "$migration" != "$multimedia_migration" && "$migration" != "$private_media_migration" && "$migration" != "$rc_migration" ]]; then
       psql_in "$1" < "$migration"
     fi
   done
@@ -107,6 +108,7 @@ psql_in cfos_test < supabase/telegram-rollback.sql
 psql_in cfos_test < supabase/rollback.sql
 [[ $(psql_in cfos_test -Atc "select to_regclass('public.tenants') is null and to_regclass('auth.users') is not null") == t ]]
 apply_migrations cfos_test
+psql_in cfos_test < supabase/release-candidate-rollback.sql
 psql_in cfos_test < supabase/private-media-rollback.sql
 psql_in cfos_test < supabase/multimedia-rollback.sql
 psql_in cfos_test < supabase/storytelling-rollback.sql
@@ -156,3 +158,10 @@ psql_in cfos_test < supabase/private-media-rollback.sql
 [[ $(psql_in cfos_test -Atc "select not public from storage.buckets where id='cfos-private-media'") == t ]]
 psql_in cfos_test < "$private_media_migration"
 echo 'Private media Storage policies, quota, scoped leases, idempotence and rollback passed.'
+
+psql_in cfos_test < "$rc_migration"
+psql_in cfos_test -v storytelling=1 -v multimedia=1 -v private_media=1 -v rc=1 < tests/db/strategy-center.sql
+psql_in cfos_test < supabase/release-candidate-rollback.sql
+[[ $(psql_in cfos_test -Atc "select to_regclass('public.project_currency_versions') is null and to_regclass('public.storytelling_versions') is not null") == t ]]
+psql_in cfos_test < "$rc_migration"
+echo 'Release candidate historical currency, privacy, owner time, and empty-schema rollback passed.'

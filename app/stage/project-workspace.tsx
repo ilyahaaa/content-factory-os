@@ -7,26 +7,24 @@ import type { stageRepository } from '../../lib/stage/repository';
 import type { Scope } from '../../lib/stage/database';
 import { metricRecommendation } from '../../lib/stage/metrics';
 import { stagePath } from '../../lib/stage/paths';
-import { inboxPath } from '../../lib/telegram/inbox';
+import { type adaptationSource, editorialDay, formatNames, nextMaterial, perThousand, stageStatusLabels } from '../../lib/stage/editorial';
+import { ArrowRight, Plus } from 'lucide-react';
+import { CopyText } from './copy-text';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
-import { channelFor, type Status } from '../workflow';
+import type { Status } from '../workflow';
 import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication } from './actions';
 import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, WorkflowForm } from './forms';
 
-const stageStatusLabels: Record<Status, string> = {
-  idea: 'Идея',
-  draft: 'Черновик',
-  in_review: 'На согласовании',
-  approved: 'Согласовано',
-  scheduled: 'Запланировано',
-  published: 'Опубликовано',
+const nextAction: Record<Status, string> = {
+  draft: 'Продолжить черновик', idea: 'Развить идею', in_review: 'Проверить версию',
+  approved: 'Выбрать дату', scheduled: 'Подготовить к выпуску', published: 'Посмотреть результаты',
 };
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
-export function ProjectWorkspace({ scope, workspace, linked }: {
-  scope: Scope; workspace: Workspace;
+export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
+  scope: Scope; workspace: Workspace; adaptation?: ReturnType<typeof adaptationSource> | null;
   linked?: Database['public']['Tables']['storytelling_publications']['Row'] | null;
 }) {
   const { tenant, project } = scope;
@@ -37,95 +35,123 @@ export function ProjectWorkspace({ scope, workspace, linked }: {
     ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
   const suggestions = brand.editorial_profile ? editorialIdeas(brand.editorial_profile) : [];
   const carousel = selected?.format === 'Carousel' ? carouselSlides(selected.title, selected.body) : null;
-  return <>
-    <section className="panel detail-panel stage-project">
-      <div className="section-heading">
-        <h2>{workspace.project.name}</h2>
-        <span className="count">{role}</span>
+  const today = editorialDay(workspace.project.editorial_timezone);
+  const focus = nextMaterial(items, role, today);
+  const focusDay = focus?.scheduled_on ?? focus?.planned_on;
+  const release = selected?.status === 'scheduled' && role !== 'reviewer' ? '/stage/export?' + new URLSearchParams({
+    tenant, project, publication: selected.id, revision: String(selected.revision), release: '1',
+  }) : null;
+
+  return <div className="editorial-desk">
+    {!selected && <>
+      <div className="today-heading">
+        <h2>Сегодня</h2>
+        <time dateTime={today}>{new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(today))}</time>
       </div>
-      {canRun(role, 'create') && <Link href={inboxPath(scope)} className="button secondary" prefetch={false}>Входящие идеи</Link>}
+      {focus && <Link className="today-lead" href={stagePath(tenant, project, focus.id)} prefetch={false}>
+        <span>{formatNames[focus.format]} · {stageStatusLabels[focus.status]}
+          {focusDay && <> · {focusDay < today ? 'Срок прошёл' : focusDay === today ? 'Сегодня' : focusDay}</>}</span>
+        <h3>{focus.title}</h3>
+        <strong>{nextAction[focus.status]} <ArrowRight size={18} aria-hidden /></strong>
+      </Link>}
+      {canRun(role, 'create') && <details className="new-draft" open={!items.length}>
+        <summary><Plus size={18} aria-hidden />Новый материал</summary>
+        <CreatePublicationForm action={action} />
+      </details>}
       {suggestions.length > 0 && <details className="audit">
         <summary>Идеи по редакционным рубрикам</summary>
         <ul>{suggestions.map(idea => <li key={idea.title}>{idea.format} · {idea.title}</li>)}</ul>
       </details>}
-      {canRun(role, 'create') && <details className="audit">
-        <summary>Новый материал</summary>
-        <CreatePublicationForm action={action} />
-      </details>}
-    </section>
-    <div className="studio-grid">
-      <section className="panel studio-list" aria-labelledby="stage-publications">
-        <div className="panel-header"><h2 id="stage-publications">Материалы</h2></div>
-        {!items.length && <p className="empty">В проекте пока нет материалов.</p>}
-        {items.length === 100 && <p className="empty">Showing the 100 most recently updated publications.</p>}
-        {items.map(item => <Link key={item.id} href={stagePath(tenant, project, item.id)} prefetch={false}
-          aria-current={item.id === selected?.id ? 'page' : undefined}
-          className={`studio-row ${item.id === selected?.id ? 'selected' : ''}`}>
-          <strong>{item.title}</strong>
-          <span><small>{item.format === 'Threads text' ? 'Текст для Threads' : item.format}</small><span className={`badge ${item.status.replaceAll('_', '-')}`}>{stageStatusLabels[item.status]}</span></span>
-        </Link>)}
-      </section>
-      <section className="panel editor stage-editor" aria-label="Редактор материала">
-        {selected ? <div key={`${selected.id}/${selected.revision}`}>
-          <h2>{selected.title}</h2>
-          <p className="stage-hint">{stageStatusLabels[selected.status]} · Версия {selected.revision}
-            {selected.scheduled_on ? <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></> : null}</p>
-          {editable && <EditorialIntentForm
-            action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />}
-          {editable && !linked && <EditPublicationForm action={action} item={selected} />}
-          {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} prompt={manualProvider.exportPrompt(manual, selected, brand)} />}
-          {linked && <p>Источник — утверждённый отчёт, версия {linked.report_revision}. План — версия {linked.week_version}.
-            Цифры и текст отчёта защищены от правок.</p>}
-          <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} />
+    </>}
+    {selected && <section className="panel editor stage-editor" aria-label="Редактор материала">
+      <div key={`${selected.id}/${selected.revision}`}>
+        <p className="stage-hint">{formatNames[selected.format]} · {stageStatusLabels[selected.status]} · Версия {selected.revision}
+          {selected.scheduled_on && <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></>}</p>
+        {linked && <p>Источник — утверждённый отчёт, версия {linked.report_revision}. План — версия {linked.week_version}.
+          Цифры и текст отчёта защищены от правок.</p>}
+        {editable && !linked ? <EditPublicationForm item={selected} action={action} /> :
+          <CopyPreview copy={{ title: selected.title, format: selected.format, body: selected.body }} russian />}
+        <div className="saved-actions">
+          {release && <CopyText source={{ url: release + '&as=txt' }} label="Скопировать текст" />}
+          {manual && <ManualDraftForm action={importManualDraft.bind(null, manual)} adaptation={adaptation}
+            prompt={manualProvider.exportPrompt(manual, selected, brand)} />}
           {selected.format === 'Carousel' && <p><Link className="button secondary" prefetch={false}
             href={stagePath(tenant,project,selected.id,'visual')}>Мультимедийная карусель</Link></p>}
+          {selected.status === 'draft' && !selected.body.trim() ? <p className="stage-hint">Для согласования сначала сохраните текст.</p> :
+            <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />}
+          {editable && <details className="audit"><summary>Дата в плане{selected.planned_on && ' · ' + selected.planned_on}</summary>
+            <EditorialIntentForm action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />
+          </details>}
+          {manual && selected.body.trim() && <details className="audit">
+            <summary>Создать в другом формате</summary>
+            <p className="stage-hint">Новый черновик получит отдельное согласование. В нём можно адаптировать эту версию через ChatGPT вручную.</p>
+            <CreatePublicationForm action={action} source={selected} />
+          </details>}
           {selected.format === 'Carousel' && <details className="audit">
-            <summary>Download carousel images</summary>
+            <summary>Скачать слайды PNG</summary>
             {carousel ? <>
               <ul>{visualThemes.map(theme => <li key={theme}>
                 {theme}{' · '}
-                <a href={carouselPath(scope, selected.id, selected.revision, 0, { theme, preview: true })}>Preview</a>
+                <a href={carouselPath(scope, selected.id, selected.revision, 0, { theme, preview: true })}>Просмотр</a>
                 {' · '}<a href={carouselPath(scope, selected.id, selected.revision, 0, { theme })} download>1080×1080</a>
                 {' · '}<a href={carouselPath(scope, selected.id, selected.revision, 0, { theme, size: 'story' })} download>1080×1920</a>
               </li>)}</ul>
               <ul>{carousel.slice(1).map((_, index) => <li key={index}>
-                <a href={carouselPath(scope, selected.id, selected.revision, index + 1)} download>Slide {index + 1} · 1080×1350</a>
+                <a href={carouselPath(scope, selected.id, selected.revision, index + 1)} download>Слайд {index + 1} · 1080×1350</a>
               </li>)}</ul>
-            </> : <p>The copy exceeds the layout limit or uses unsupported characters. Review the text before rendering.</p>}
+            </> : <p>Сократите текст или замените неподдерживаемые символы.</p>}
           </details>}
-          <p className="stage-hint">Канал · {channelFor(selected.format)}</p>
-          {(selected.status === 'approved' || selected.status === 'scheduled') && <a className="button secondary"
-            href={'/stage/export?' + new URLSearchParams({ tenant, project, publication: selected.id,
-              revision: String(selected.revision) })} download>Скачать согласованный текст (JSON)</a>}
-          {selected.status === 'scheduled' && role !== 'reviewer' && <p>
+
+          {(selected.status === 'approved' || selected.status === 'scheduled') && <details className="audit">
+            <summary>Экспорт JSON и проверка</summary>
             <a className="button secondary" href={'/stage/export?' + new URLSearchParams({ tenant, project,
-              publication: selected.id, revision: String(selected.revision), release: '1' })} download>Выгрузить для ручной публикации</a>
-          </p>}
-          {selected.status === 'scheduled' && role !== 'reviewer' && <MockPublicationForm
-            action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />}
-          {selected.status === 'published' && <details className="audit">
-            <summary>Publication metrics</summary>
-            <p>{metricRecommendation(workspace.metrics)}</p>
-            {workspace.metrics.length > 0 && <ul>{workspace.metrics.map(row => <li key={row.measured_on}>
-              <time dateTime={row.measured_on}>{row.measured_on}</time> · {row.views} views · {row.reactions} reactions ·{' '}
-              {row.comments} comments · {row.shares} shares
-              {row.reach != null && <> · {row.reach} reach · {row.saves} saves · {row.clicks} clicks · {row.follows} follows</>}
-            </li>)}</ul>}
-            {role !== 'reviewer' && <MetricsImportForm action={importPublicationMetrics.bind(null, scope, selected.id)} />}
+              publication: selected.id, revision: String(selected.revision) })} download>Скачать согласованный текст (JSON)</a>
+            {release && <>
+              <a className="button secondary" href={release} download>Выгрузить для ручной публикации</a>
+              <MockPublicationForm action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />
+            </>}
           </details>}
-          <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />
+          {selected.status === 'published' && <section className="performance">
+            <h2>Разбор публикации</h2>
+            <p>{metricRecommendation(workspace.metrics)}</p>
+            {workspace.metrics.length > 0 && <>
+              <p className="stage-hint">Действия на 1 000 просмотров по дням. Прочерк означает, что данных нет или просмотров пока не было.</p>
+              <table>
+                <thead><tr><th>Дата</th><th>Пересылки</th><th>Сохранения</th></tr></thead>
+                <tbody>{workspace.metrics.map(row => <tr key={row.measured_on}>
+                  <td>{row.measured_on}</td>
+                  <td>{perThousand(row.shares, row.views)?.toLocaleString('ru') ?? '—'}</td>
+                  <td>{perThousand(row.saves, row.views)?.toLocaleString('ru') ?? '—'}</td>
+                </tr>)}</tbody>
+              </table>
+              <details className="audit"><summary>Исходные показатели</summary><ul>{workspace.metrics.map(row => <li key={row.measured_on}>
+                {row.measured_on} · Просмотры {row.views} · Реакции {row.reactions} · Комментарии {row.comments} · Пересылки {row.shares}
+                {row.reach != null && <> · Охват {row.reach} · Сохранения {row.saves} · Переходы {row.clicks} · Подписки {row.follows}</>}
+              </li>)}</ul></details>
+            </>}
+            {role !== 'reviewer' && <MetricsImportForm action={importPublicationMetrics.bind(null, scope, selected.id)} />}
+          </section>}
           {editable && <DeletePublicationForm action={action} item={selected} />}
-        </div> : <p className="empty">Выберите материал для редактирования.</p>}
-      </section>
-    </div>
-    <section className="panel detail-panel stage-project" aria-labelledby="stage-audit">
-      <h2 id="stage-audit">История проекта</h2>
+        </div>
+      </div>
+    </section>}
+    {!selected && <section className="panel studio-list" aria-labelledby="stage-publications">
+      <div className="panel-header"><h2 id="stage-publications">Материалы</h2><small>{items.length}</small></div>
+      {!items.length && <p className="empty">В проекте пока нет материалов.</p>}
+      {items.length === 100 && <p className="empty">Показаны 100 последних изменённых материалов.</p>}
+      {items.map(item => <Link key={item.id} href={stagePath(tenant, project, item.id)} prefetch={false} className="studio-row">
+        <strong>{item.title}</strong>
+        <span><small>{formatNames[item.format]}</small><span className="editorial-status">{stageStatusLabels[item.status]}</span></span>
+      </Link>)}
+    </section>}
+    <details className="audit">
+      <summary>История проекта</summary>
       <ol className="audit stage-events">{events.map(event => <li key={event.id}>
         <strong>{event.action.replaceAll('_', ' ')}</strong> · <time dateTime={event.created_at}>{event.created_at}</time>
         {event.publication_revision && <> · Версия {event.publication_revision}</>}
-        <p>Actor <code>{event.actor_id}</code>{event.publication_id && <> · Publication <code>{event.publication_id}</code></>}</p>
+        <p>Участник <code>{event.actor_id}</code>{event.publication_id && <> · Материал <code>{event.publication_id}</code></>}</p>
         {event.note && <p>{event.note}</p>}
       </li>)}</ol>
-    </section>
-  </>;
+    </details>
+  </div>;
 }

@@ -51,6 +51,33 @@ try {
     assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
     await writeFile(output + '/dashboard-' + name + '.png', bytes);
   }
+  const projectUrl = new URL((await send('Runtime.evaluate', { expression: 'location.href', returnByValue: true })).result.value);
+  projectUrl.searchParams.delete('view');
+  await send('Page.navigate', { url: projectUrl.href });
+  await waitFor('today on mobile', async () => (await send('Runtime.evaluate', {
+    expression: 'document.readyState === "complete" && document.querySelector(".today-lead")?.innerText.includes("Два маршрута домой")',
+    returnByValue: true,
+  })).result.value);
+  const today = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  await writeFile(output + '/today-mobile.png', Buffer.from(today.data, 'base64'));
+  await send('Runtime.evaluate', { expression: 'document.querySelector(".today-lead").click()' });
+  await waitFor('the scheduled version', async () => (await send('Runtime.evaluate', {
+    expression: 'document.querySelector(".copy-text a[download]") && document.body.innerText.includes("Скопировать текст")',
+    returnByValue: true,
+  })).result.value);
+  const exported = await send('Runtime.evaluate', {
+    expression: `(async () => {
+      const url = new URL(document.querySelector(".copy-text a[download]").href);
+      url.searchParams.delete("release");
+      const valid = await fetch(url);
+      url.searchParams.set("revision", "4");
+      const stale = await fetch(url);
+      return [valid.status, await valid.text(), stale.status, document.documentElement.scrollWidth];
+    })()`, awaitPromise: true, returnByValue: true,
+  });
+  assert.deepEqual(exported.result.value, [200, 'Сегодня свернул с проспекта во двор.\n\nА вы часто меняете дорогу домой?', 404, 390]);
+  const release = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  await writeFile(output + '/release-mobile.png', Buffer.from(release.data, 'base64'));
 } finally {
   socket.close();
 }

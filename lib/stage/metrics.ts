@@ -26,14 +26,14 @@ export function parseDailyMetrics(raw: unknown): DailyMetrics {
 export function metricRecommendation(rows: readonly DailyMetrics[]) {
   const [latest, previous] = rows;
   if (!latest || !previous || latest.views < 100 || previous.views < 100) {
-    return 'Collect two daily measurements with at least 100 views each before comparing.';
+    return 'Пока рано сравнивать. Нужны данные за два дня с 100 просмотрами или больше в каждый день.';
   }
   const rate = (row: DailyMetrics) => (row.reactions + row.comments + row.shares) / row.views;
   const shift = rate(latest) - rate(previous);
   if (latest.reach != null && latest.reach >= 100 && latest.clicks === 0 && latest.follows === 0) {
-    return 'The post reached at least 100 accounts without recorded clicks or follows. Try one specific next step in the CTA.';
+    return 'Охват есть, но переходов и подписок за последний день нет. Попробуйте предложить одно конкретное действие.';
   }
-  if (shift < -0.01) return 'Interactions per view fell. Try a clearer hook or CTA in a future draft.';
-  if (shift > 0.01) return 'Interactions per view rose. Compare this hook and CTA with the next draft.';
-  return 'Interactions per view were similar. Collect another day before adjusting the format.';
+  if (shift < -0.01) return 'Действий на просмотр стало меньше. Попробуйте изменить только первую фразу в следующем материале.';
+  if (shift > 0.01) return 'Действий на просмотр стало больше. Проверьте похожее начало на другой теме, прежде чем делать вывод.';
+  return 'Частота действий почти не изменилась. Соберите данные ещё за один день.';
 }

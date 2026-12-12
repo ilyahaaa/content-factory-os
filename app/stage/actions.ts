@@ -101,7 +101,13 @@ export async function applyPublication(scope: Scope, _previous: FormState, form:
   } catch (error) {
     return { ...actionError(error), values };
   }
-  redirect(stagePath(args.p_tenant, args.p_project, args.p_action === 'delete' ? undefined : id));
+  const destination = stagePath(args.p_tenant, args.p_project, args.p_action === 'delete' ? undefined : id);
+  const source = form.get('source');
+  const revision = form.get('fromRevision');
+  if (args.p_action === 'create' && isUuid(source) && typeof revision === 'string' && /^[1-9]\d{0,9}$/.test(revision)) {
+    redirect(destination + '&' + new URLSearchParams({ source, fromRevision: revision }));
+  }
+  redirect(destination);
 }
 
 export async function importManualDraft(binding: Parameters<typeof manualProvider.importResult>[0], _previous: FormState,

@@ -1,3 +1,4 @@
+import './editorial.css';
 import { Multimedia } from './multimedia';
 import { Storytelling } from './storytelling';
 import { StrategyCenter } from './strategy-center';
@@ -5,6 +6,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { stageSession } from '../../lib/stage/session';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
+import { adaptationSource } from '../../lib/stage/editorial';
 import { isUuid } from '../../lib/stage/validation';
 import { createProject, importProjectTemplate, signOut } from './actions';
 import { ProjectForm, ProjectTemplateForm, SignOutForm } from './forms';
@@ -23,7 +25,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
   if (session.status === 'unavailable') return <StageUnavailable />;
 
   const repo = stageRepository(session.client, session.userId);
-  const { org, project, publication, view, step, tab, item, template } = await searchParams;
+  const { org, project, publication, view, step, tab, item, template, source, fromRevision } = await searchParams;
   let data;
   try {
     const organizations = await repo.organizations();
@@ -54,22 +56,32 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
 
   const { organizations, tenant, projects, selectedProject, workspace } = data;
   const scope = tenant && workspace ? { tenant: tenant.id, project: workspace.project.id } : null;
-  const linked = scope && workspace?.selected ? (await session.client.from('storytelling_publications').select('*')
-    .eq('tenant_id', scope.tenant).eq('project_id', scope.project)
-    .eq('publication_id', workspace.selected.id).maybeSingle()).data : null;
+  const reportLink = (scope: { tenant: string; project: string }, id: string) => session.client.from('storytelling_publications').select('*')
+    .eq('tenant_id', scope.tenant).eq('project_id', scope.project).eq('publication_id', id).maybeSingle();
+  const linked = scope && workspace?.selected ? await reportLink(scope, workspace.selected.id) : null;
+  if (linked?.error) return <StageUnavailable />;
+  let adaptation;
+  if (scope && workspace?.selected && isUuid(source) && !linked?.data && view === undefined) {
+    const original = workspace.items.find(row => row.id === source);
+    const candidate = adaptationSource(workspace.selected, original, fromRevision, workspace.role);
+    const report = candidate ? await reportLink(scope, source) : null;
+    adaptation = candidate && report && !report.error && !report.data ? candidate : null;
+  }
   const section = view === 'visual' || view === 'storytelling' || view === 'strategy' || view === 'inbox' || view === 'queue' || view === 'calendar' || view === 'diagnostics' ? view : 'drafts';
-  return <>
+  return <div className="editorial-stage">
     <header className="topbar stage-topbar">
-      <strong>Content Factory OS</strong>
-      <span className="demo-pill"><span /> Staging</span>
+      <span className="editorial-logo" aria-hidden>cf</span><strong>Content Factory OS</strong>
+      <small>Пилот</small>
       <SignOutForm action={signOut} />
     </header>
     <main className="main stage-main">
-      <div className="page-heading"><h1>Редакция</h1></div>
+      <h1 className={workspace ? 'sr-only' : 'page-heading'}>Редакция</h1>
       {!organizations.length ? <section className="panel detail-panel">
         <h2>Нет доступа к организации</h2>
         <p>Попросите администратора добавить вашу учётную запись в организацию.</p>
-      </section> : <section className="panel detail-panel stage-context" aria-label="Выбор организации и проекта">
+      </section> : <details className="editorial-context" open={!workspace} key={scope?.project ?? 'choose'}>
+        <summary>{workspace ? <><strong>{workspace.project.name}</strong> <small>Сменить проект</small></> : 'Выбор организации и проекта'}</summary>
+        <section className="stage-context" aria-label="Выбор организации и проекта">
         <form action="/stage" method="get">
           <label className="field" htmlFor="stage-org">Организация</label>
           <select id="stage-org" name="org" required defaultValue={tenant?.id ?? ''} key={tenant?.id}>
@@ -87,7 +99,8 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
           </select>
           <button type="submit" className="button secondary" disabled={!projects.length}>Открыть проект</button>
         </form>}
-      </section>}
+        </section>
+      </details>}
       {tenant?.role === 'owner' && !workspace && <section className="panel detail-panel settings-panel">
         <h2>Новый проект в организации {tenant.name}</h2>
         <ProjectForm key={tenant.id} action={createProject.bind(null, tenant.id)} />
@@ -98,13 +111,13 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         {section === 'inbox' && <IdeaInbox key={scope.project} scope={scope} client={session.client} userId={session.userId} />}
         {section === 'storytelling' && <Storytelling client={session.client} scope={scope} role={workspace.role} tab={tab} selected={item} template={template} />}
         {section === 'visual' && workspace.selected?.format === 'Carousel' &&
-          <Multimedia scope={scope} item={workspace.selected} client={session.client} role={workspace.role} brand={workspace.brand} report={linked} />}
-        {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} linked={linked} />}
+          <Multimedia scope={scope} item={workspace.selected} client={session.client} role={workspace.role} brand={workspace.brand} report={linked?.data} />}
+        {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} linked={linked?.data} adaptation={adaptation} />}
         {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} timeZone={workspace.project.editorial_timezone} />
               <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}
         {(section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
           <ProjectOverview repo={repo} scope={scope} view={section} />}
       </>}
     </main>
-  </>;
+  </div>;
 }

@@ -12,7 +12,9 @@ const cookie = 'cfos-stage-session=base64-' + base64({
   access_token: jwt, refresh_token: 'fixture-refresh', expires_at: expiresAt, user, token_type: 'bearer',
 }) + '; Path=/stage; SameSite=Lax';
 const queue = '/stage?' + new URLSearchParams({ org: tenant, project, view: 'queue' });
+const scheduled = '40000000-0000-0000-0000-000000000002';
 const rows = {
+  storytelling_publications: [],
   tenants: [{ id: tenant, name: 'Synthetic workspace' }],
   memberships: [{ tenant_id: tenant, role: 'owner' }],
   projects: [{ id: project, name: 'Editorial pilot', editorial_timezone: 'Europe/Moscow' }],
@@ -22,21 +24,38 @@ const rows = {
       monetization: '', platforms: ['threads', 'instagram'] } }],
   publications: [{ tenant_id: tenant, project_id: project, id: publication, revision: 1,
     title: 'Synthetic cover', body: 'Scene 1 - Opening shot\nScene 2 - Detail and closing caption', format: 'Carousel',
-    status: 'draft', scheduled_on: null, planned_on: null, deleted_at: null }], audit_events: [],
+    status: 'draft', scheduled_on: null, planned_on: null, deleted_at: null }, {
+    tenant_id: tenant, project_id: project, id: scheduled, revision: 5, format: 'Threads text', status: 'scheduled',
+    title: 'Два маршрута домой', body: 'Сегодня свернул с проспекта во двор.\n\nА вы часто меняете дорогу домой?',
+    scheduled_on: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(new Date()), planned_on: null, deleted_at: null,
+  }], audit_events: [],
   content_jobs: [
     { id: '1', format: 'carousel', status: 'queued', attempt: 0, failure: null, publication_id: null },
     { id: '2', format: 'threads', status: 'completed', attempt: 1, failure: null, publication_id: publication },
     { id: '3', format: 'reels', status: 'failed', attempt: 3, failure: 'lease_expired', publication_id: null },
   ],
 };
-createServer((request, response) => {
+createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   if (url.pathname === '/fixture-login') {
     response.writeHead(302, { 'set-cookie': cookie, location: 'http://127.0.0.1:38221' + queue });
     return response.end();
   }
   const table = url.pathname.split('/').at(-1);
-  const row = url.pathname === '/auth/v1/user' ? user : Object.hasOwn(rows, table) ? rows[table] : null;
+  if (table === 'cfos_strategy_launch_export' && request.method === 'POST') {
+    let payload = '';
+    for await (const chunk of request) payload += chunk;
+    const args = JSON.parse(payload);
+    const approved = args.p_tenant === tenant && args.p_project === project &&
+      args.p_publication === scheduled && args.p_revision === 5;
+    response.writeHead(200, { 'content-type': 'application/json' });
+    return response.end(JSON.stringify(approved ? { tenant, project, publication: scheduled,
+      body: rows.publications.find(item => item.id === scheduled).body } : null));
+  }
+  let row = url.pathname === '/auth/v1/user' ? user : Object.hasOwn(rows, table) ? rows[table] : null;
+  if (table === 'publications' && url.searchParams.has('id')) {
+    row = row.filter(item => 'eq.' + item.id === url.searchParams.get('id'));
+  }
   response.writeHead(row ? 200 : 404, { 'content-type': 'application/json' });
   response.end(JSON.stringify(row ?? { message: 'Fixture route unavailable' }));
 }).listen(38222, '127.0.0.1');

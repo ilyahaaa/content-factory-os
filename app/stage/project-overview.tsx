@@ -3,7 +3,8 @@ import type { Scope } from '../../lib/stage/database';
 import { stagePath, type ProjectView } from '../../lib/stage/paths';
 import type { stageRepository } from '../../lib/stage/repository';
 import { telegramPairingBotId } from '../../lib/telegram/config';
-import { statusLabels } from '../workflow';
+import { stageStatusLabels as statusLabels } from '../../lib/stage/editorial';
+import { CalendarDays, Menu, Sun } from 'lucide-react';
 
 type Repository = ReturnType<typeof stageRepository>;
 
@@ -11,13 +12,20 @@ export function ProjectNavigation({ scope, view, canTriage }: { scope: Scope; vi
   const pages: { key: ProjectView; label: string }[] = [
     { key: 'strategy', label: 'Стратегический центр' },
     { key: 'storytelling', label: 'Сериалы, цели и отчёты' },
-    { key: 'drafts', label: 'Черновики и предпросмотр' },
   ];
   if (canTriage) pages.push({ key: 'inbox', label: 'Входящие идеи' }, { key: 'queue', label: 'Очередь' });
-  pages.push({ key: 'calendar', label: 'Календарь' }, { key: 'diagnostics', label: 'Диагностика' });
-  return <nav className="stage-project-nav" aria-label="Разделы проекта">
-    {pages.map(page => <Link key={page.key} href={stagePath(scope.tenant, scope.project, undefined, page.key)}
-      className="button secondary" aria-current={view === page.key ? 'page' : undefined} prefetch={false}>{page.label}</Link>)}
+  pages.push({ key: 'diagnostics', label: 'Диагностика' });
+  const current = pages.find(page => page.key === view);
+  return <nav className="editorial-nav" aria-label="Разделы проекта">
+    <Link href={stagePath(scope.tenant, scope.project)} aria-current={view === 'drafts' ? 'page' : undefined} prefetch={false}>
+      <Sun size={17} aria-hidden />Сегодня</Link>
+    <Link href={stagePath(scope.tenant, scope.project, undefined, 'calendar')} aria-current={view === 'calendar' ? 'page' : undefined} prefetch={false}>
+      <CalendarDays size={17} aria-hidden />Календарь</Link>
+    <details key={view}>
+      <summary aria-current={current ? 'page' : undefined}><Menu size={17} aria-hidden />Ещё</summary>
+      <div>{pages.map(page => <Link key={page.key} href={stagePath(scope.tenant, scope.project, undefined, page.key)}
+        aria-current={view === page.key ? 'page' : undefined} prefetch={false}>{page.label}</Link>)}</div>
+    </details>
   </nav>;
 }
 

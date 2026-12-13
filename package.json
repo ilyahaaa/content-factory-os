@@ -15,11 +15,13 @@
     "test:modes": "node scripts/test-modes.mjs"
   },
   "dependencies": {
+    "@mediabunny/aac-encoder": "1.66.7",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.2",
     "ajv": "8.20.0",
     "fflate": "0.8.3",
     "lucide-react": "1.77.0",
+    "mediabunny": "1.66.7",
     "next": "16.4.6",
     "pg": "8.23.1",
     "react": "19.3.1",

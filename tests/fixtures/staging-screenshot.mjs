@@ -28,6 +28,10 @@ const rows = {
     tenant_id: tenant, project_id: project, id: scheduled, revision: 5, format: 'Threads text', status: 'scheduled',
     title: 'Два маршрута домой', body: 'Сегодня свернул с проспекта во двор.\n\nА вы часто меняете дорогу домой?',
     scheduled_on: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(new Date()), planned_on: null, deleted_at: null,
+  }, {
+    tenant_id: tenant, project_id: project, id: '40000000-0000-0000-0000-000000000003', revision: 1,
+    title: 'Two studio shots', body: 'A different view.\n\nOne more turn.', format: 'Reels storyboard',
+    status: 'draft', scheduled_on: null, planned_on: null, deleted_at: null,
   }], audit_events: [],
   content_jobs: [
     { id: '1', format: 'carousel', status: 'queued', attempt: 0, failure: null, publication_id: null },

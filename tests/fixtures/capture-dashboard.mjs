@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -78,6 +79,78 @@ try {
   assert.deepEqual(exported.result.value, [200, 'Сегодня свернул с проспекта во двор.\n\nА вы часто меняете дорогу домой?', 404, 390]);
   const release = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await writeFile(output + '/release-mobile.png', Buffer.from(release.data, 'base64'));
+  if (process.argv[5]) await captureReel(projectUrl, process.argv[5]);
 } finally {
   socket.close();
+}
+
+// Use browser-selected local inputs, never a service account or a hosted media bucket.
+async function captureReel(projectUrl, scratch) {
+  function ffmpeg(...args) {
+    return execFileSync('ffmpeg', ['-v', 'error', ...args]);
+  }
+  const clips = ['red', 'blue'].map(color => scratch + '/' + color + '.mp4');
+  for (const [i, file] of clips.entries()) {
+    ffmpeg('-f', 'lavfi', '-i', 'color=' + (i ? 'blue:s=360x640' : 'red:s=640x360') + ':r=24',
+      ...(!i ? ['-f','lavfi','-i','sine=frequency=450:sample_rate=48000','-c:a','aac'] : []),
+      '-t','1.25','-threads','1','-c:v','libx264',file);
+  }
+  const evaluate = async expression => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
+    assert.ok(!exceptionDetails, exceptionDetails?.text);
+    return result.value;
+  };
+  projectUrl.searchParams.set('publication','40000000-0000-0000-0000-000000000003');
+  await send('Page.navigate', {url:projectUrl.href});
+  await waitFor('reel draft', () => evaluate('document.readyState === "complete" && !!document.querySelector(".reel")'));
+  await evaluate('document.querySelector(".reel").open = true');
+  const {root} = await send('DOM.getDocument');
+  const {nodeId} = await send('DOM.querySelector', {nodeId:root.nodeId,selector:'.reel input[type=file]'});
+  await send('DOM.setFileInputFiles', {nodeId,files:clips});
+  const ready = await waitFor('two readable clips', () => evaluate(`
+    document.querySelector('.reel [role=alert]')?.innerText ||
+    document.querySelectorAll('.reel-strip button').length === 2`));
+  assert.equal(ready, true);
+  await evaluate(`
+    document.querySelector('.reel [aria-label="Переместить позже"]').click();
+    document.querySelector('.reel').scrollIntoView();
+  `);
+  await waitFor('reordered scenes', () => evaluate(`document.querySelectorAll('.reel-strip button')[1].ariaPressed === "true"`));
+  await evaluate(`document.querySelectorAll('.reel-check input').forEach(el => el.click())`);
+  await waitFor('thumbnail', () => evaluate(`!document.querySelector(".reel-still small")`));
+  const screenshot = await send('Page.captureScreenshot', { format:'png', captureBeyondViewport:false });
+  await writeFile(output + '/reel-mobile.png', Buffer.from(screenshot.data,'base64'));
+  await evaluate(`document.querySelector('.reel .primary').click()`);
+  const result = await waitFor('encoded reel', () => evaluate(`
+    document.querySelector('.reel [role=alert]')?.innerText ||
+    document.querySelector('.reel video')?.readyState >= 1`));
+  assert.equal(result,true);
+  assert.deepEqual(await evaluate(`[document.querySelector('.reel video').videoWidth,
+    document.querySelector('.reel video').videoHeight,document.documentElement.scrollWidth,
+    document.querySelector('.reel .primary').disabled]`), [1080,1920,390,true]);
+  const data = await evaluate(`(async () => {
+    const blob = await (await fetch(document.querySelector('.reel video').src)).blob();
+    return new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.readAsDataURL(blob);
+    });
+  })()`);
+  const reel = output + '/reel-draft.mp4';
+  await writeFile(reel,Buffer.from(data,'base64'));
+  const info = JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries',
+    'stream=codec_name,width,height,avg_frame_rate,nb_frames,duration','-of','json',reel],{encoding:'utf8'}));
+  await writeFile(output + '/reel-draft.json',JSON.stringify(info,null,2));
+  const video = info.streams.find(stream => stream.codec_name === 'h264');
+  assert.deepEqual([video.width,video.height,video.avg_frame_rate,Number(video.nb_frames)],[1080,1920,'24/1',60]);
+  assert.ok(info.streams.some(stream => stream.codec_name === 'aac' && Math.abs(Number(stream.duration)-2.5)<.1));
+  const pixel = time => ffmpeg('-ss',time,'-i',reel,'-vf','crop=4:4:540:960','-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-');
+  assert.ok(pixel('0.5')[2]>180 && pixel('1.8')[0]>180,'The blue clip must precede the red clip');
+  const audio = ffmpeg('-i',reel,'-vn','-ac','1','-ar','8000','-f','s16le','-');
+  const peak = second => {
+    let value = 0;
+    for (let i=second*8000; i<(second+.5)*8000; i++) value = Math.max(value,Math.abs(audio.readInt16LE(i*2)));
+    return value;
+  };
+  assert.ok(peak(.25)<50 && peak(1.5)>400,'Sound must follow the reordered clip');
 }

@@ -54,8 +54,10 @@ mkdir -p "$scratch/chrome"
   --host-resolver-rules='MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' --user-data-dir="$scratch/chrome" \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 about:blank > "$scratch/browser.log" 2>&1 &
 browser_pid=$!
-if ! NO_PROXY=127.0.0.1 timeout 55s node tests/fixtures/capture-dashboard.mjs \
-    "$scratch/chrome/DevToolsActivePort" "$fixture" "$output"; then
+reel_args=()
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then reel_args=("$scratch"); fi
+if ! NO_PROXY=127.0.0.1 timeout 75s node tests/fixtures/capture-dashboard.mjs \
+    "$scratch/chrome/DevToolsActivePort" "$fixture" "$output" "${reel_args[@]}"; then
   for log in browser web mock; do
     printf '\nLast lines of %s.log\n' "$log" >&2
     tail -n 50 "$scratch/$log.log" >&2

@@ -9,6 +9,7 @@ import { metricRecommendation } from '../../lib/stage/metrics';
 import { stagePath } from '../../lib/stage/paths';
 import { type adaptationSource, editorialDay, formatNames, nextMaterial, perThousand, stageStatusLabels } from '../../lib/stage/editorial';
 import { ArrowRight, Plus } from 'lucide-react';
+import { ReelStudio } from './reel-studio';
 import { CopyText } from './copy-text';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
@@ -134,6 +135,10 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
           {editable && <DeletePublicationForm action={action} item={selected} />}
         </div>
       </div>
+      {selected.format === 'Reels storyboard' && selected.body.trim() && !linked && role !== 'reviewer' &&
+        ['draft', 'in_review', 'approved', 'scheduled'].includes(selected.status) &&
+        <ReelStudio key={selected.id} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
+          release={release ? release + '&as=txt' : null} />}
     </section>}
     {!selected && <section className="panel studio-list" aria-labelledby="stage-publications">
       <div className="panel-header"><h2 id="stage-publications">Материалы</h2><small>{items.length}</small></div>

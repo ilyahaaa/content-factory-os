@@ -10,7 +10,7 @@ const maxInput = 30000;
 const formatBriefs: Record<Draft['format'], string> = {
   'Threads text': 'Write an opening hook, a concise observation, the evidence and a final CTA.',
   Carousel: 'Write a cover hook and short slides for method, evidence, limitations and takeaway. End with a CTA.',
-  'Reels storyboard': 'Write a timed shot list with voiceover, captions and rights-cleared footage directions. End with a CTA.',
+  'Reels storyboard': 'Write a timed shot list of 2–10 shots for a vertical reel up to 30 seconds. Each section is one shot of 1–8 seconds. Use a timing heading. In text, include voiceover and rights-cleared footage directions, then a separate final line beginning with Caption: and up to 42 characters of on-screen copy. No blank lines within a section. End with a CTA.',
 };
 
 export function manualPrompt(binding: ManualBinding, draft: Draft,

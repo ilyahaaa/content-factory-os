@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { captionLines, checkSources, cropRect, fps, reelCaptions, shotDefaults, timeline, verifyReelRelease } from '../lib/production/reel.ts';
+
+const sample = shotDefaults(6, 1920, 1080);
+test('Reels use integer frame offsets across cuts and never reach outside each video', () => {
+  const end = { ...sample, start: 120, frames: 24 };
+  assert.deepEqual(timeline([sample, end, sample]), {
+    cuts: [{offset:0,start:0,frames:72},{offset:72,start:120,frames:24},{offset:96,start:0,frames:72}], total:168,
+  });
+  assert.equal(shotDefaults(1.02, 3840, 2160).frames, fps);
+  assert.throws(() => shotDefaults(1, 4096, 4096));
+  assert.throws(() => shotDefaults(Infinity, 720, 1280));
+  for (const bad of [{start:-1}, {start:121}, {frames:23}, {frames:24.5}, {zoom:2.1}, {focus:NaN}]) {
+    assert.throws(() => timeline([sample, {...end,...bad}]));
+  }
+  assert.throws(() => timeline([sample]));
+  assert.throws(() => timeline(Array(11).fill(end)));
+  assert.throws(() => timeline(Array(6).fill({...sample, frames:6*fps})));
+  assert.equal(timeline(Array(10).fill(sample)).total, 720);
+});
+
+test('Portrait framing clamps to the source even with a landscape input and zoom', () => {
+  assert.deepEqual(cropRect(1080,1920,sample), {left:0,top:0,width:1080,height:1920});
+  for (const focus of [0,.5,1]) {
+    const rect = cropRect(1920,1080,{ ...sample, focus, zoom: 1.5 });
+    assert.equal(rect.width,405);
+    assert.equal(rect.height,720);
+    assert.equal(rect.left,Math.round((1920-405)*focus));
+    assert.equal(rect.top,180);
+  }
+});
+
+test('Reject empty, non-video and oversized sources and bound aggregate size', () => {
+  const file={ name: 'movie.mov',type:'video/quicktime',size:48_000_000 };
+  checkSources([file, {...file, type:'',name:'SHOT.MP4'}]);
+  for(const bad of [{size:0},{size:48_000_001},{type:'image/jpeg'},{type:'text/plain'}]) {
+    assert.throws(() => checkSources([{...file,...bad}]));
+  }
+  assert.throws(() => checkSources(Array(4).fill(file)));
+});
+
+test('Storyboard titles and directions stay out of explicit captions, text overflow fails closed', () => {
+  const body='Manual import · Verify sources before approval.\r\n\r\n00:01\r\nWalk. Voiceover.\r\nCaption: My street.\n\nВторой кадр\nТитр: Моя улица.';
+  assert.deepEqual(reelCaptions(body), ['My street.', 'Моя улица.']);
+  assert.deepEqual(reelCaptions('One\n\nTwo'), ['One','Two']);
+  const measure=(s:string)=>s.length * 100;
+  assert.deepEqual(captionLines('one two three four',measure), ['one two','three','four']);
+  assert.throws(() => captionLines('extraordinary', measure));
+  assert.throws(() => captionLines('apple apple apple apple', measure));
+});
+
+test('Clean video export requires successful exact revision text, without cache or login redirects', async t => {
+  const text = 'Approved';
+  const fetchMock=t.mock.method(globalThis,'fetch',async () => new Response(text));
+  await verifyReelRelease('/stage/export', text);
+  const options = fetchMock.mock.calls[0].arguments[1] as RequestInit;
+  assert.equal(options.cache,'no-store');
+  assert.equal(options.redirect,'error');
+  for(const res of [new Response(text,{ status:404 }),new Response('Others'), Response.json(text)]) {
+    fetchMock.mock.mockImplementation(async () => res);
+    await assert.rejects(verifyReelRelease('/stage/export', text));
+  }
+});

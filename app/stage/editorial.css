@@ -98,3 +98,31 @@
 @media (max-width: 365px) {
   .editorial-stage .stage-topbar small, .editorial-nav svg { display: none; }
 }
+.editorial-desk .reel { border-top: 1px solid var(--line); margin-top: 12px; }
+.stage-editor:has(.draft-composer[data-dirty=true]) .reel { display: none; }
+.reel > summary svg { display: inline-block; vertical-align: text-bottom; margin-right: 4px; }
+.reel-body, .reel-body fieldset { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; min-width: 0; border: 0; padding: 0; }
+.reel-stage { background: #16231f; color: white; border-radius: 16px; padding: 12px; }
+.reel-still, .reel-stage video {
+  display: grid; place-items: center; aspect-ratio: 9/16; width: min(100%, 255px, 27dvh);
+  margin: auto; border-radius: 8px; background: #121212 center / cover no-repeat;
+}
+.reel-still small { background: #16231fee; padding: 10px; }
+.reel-time { display: flex; font-size: .83rem; justify-content: space-between; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.reel-strip, .reel-tools { display: flex; gap: 8px; }
+.reel-strip { overflow-x: auto; padding: 4px; }
+.reel-strip button { position: relative; flex: 0 0 50px; height: 74px; background: #17352b center / cover; border-radius: 8px; }
+.reel-strip button[aria-pressed=true] { outline: 2px solid var(--violet); outline-offset: 2px; }
+.reel-strip span { position: absolute; left: 3px; bottom: 3px; padding: 1px 5px; background: #12271fdb; color: white; border-radius: 5px; font-size: .78rem; }
+.reel-tools .button { min-width: 48px; }
+.reel-tools .button:last-child { margin-left: auto; }
+.reel-body label { font-size: .92rem; font-weight: 600; }
+.reel-body .reel-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
+.reel-body input[type=checkbox] { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--violet); }
+.reel-body input[type=range], .reel-body progress { display: block; width: 100%; accent-color: var(--violet); padding: 0; cursor: pointer; }
+.reel-body select { display: block; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 10px; }
+.reel-files { position: relative; overflow: hidden; }
+.reel-files:focus-within { outline: 2px solid var(--violet); }
+.reel-files input[type=file] { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.reel-body .reel-license, .reel-body .reel-license summary { font-size: .8rem; color: var(--muted); }
+.reel-license a { text-decoration: underline; }

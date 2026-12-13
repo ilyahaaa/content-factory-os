@@ -78,6 +78,43 @@ function lettering(ctx: CanvasRenderingContext2D, style: FrameStyle, scene: numb
   }
 }
 
+export async function clipThumbnail(clip: Clip) {
+  if (clip.start === 0 && clip.zoom === 1 && clip.focus === .5) return clip.thumb;
+  return withVideo(clip.file, async (sink, first) => {
+    const frame = await sink.getCanvas(first + clip.start / fps);
+    if (!frame) return clip.thumb;
+    const ctx = surface(90);
+    ctx.drawImage(frame.canvas, 0, 0);
+    return ctx.canvas.toDataURL('image/jpeg', .8);
+  }, clip, 90);
+}
+
+// Decode only this interval and paint at display resolution, without encoding an MP4.
+export async function playScene(canvas: HTMLCanvasElement, clip: Clip, style: FrameStyle,
+  scene: number, signal: AbortSignal) {
+  const ctx = canvas.getContext('2d', {alpha:false});
+  if (!ctx) throw new Error('Не удалось открыть просмотр.');
+  await withVideo(clip.file, async (sink, first) => {
+    const times = Array.from({length:clip.frames}, (_, i) => first + (clip.start + i) / fps);
+    let frame = 0, origin = 0;
+    for await (const picture of sink.canvasesAtTimestamps(times)) {
+      signal.throwIfAborted();
+      if (!picture) throw new Error('Не удалось прочитать кадр.');
+      if (frame === 0) origin = performance.now();
+      const delay = origin + frame * 1000 / fps - performance.now();
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve,delay));
+      signal.throwIfAborted();
+      ctx.drawImage(picture.canvas,0,0);
+      ctx.save();
+      ctx.scale(canvas.width / width, canvas.height / height);
+      lettering(ctx, style, scene);
+      ctx.restore();
+      frame++;
+    }
+    await new Promise(resolve => setTimeout(resolve,1000/fps));
+  }, clip, canvas.width);
+}
+
 export async function poster(clip: Clip, style: FrameStyle, scene: number) {
   return withVideo(clip.file, async (sink, first) => {
     const frame = await sink.getCanvas(first + clip.start / fps);

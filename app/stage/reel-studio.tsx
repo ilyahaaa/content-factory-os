@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Clapperboard, Film, Trash2 } from 'lucide-react';
-import { checkSources, fps, maxFrames, maxShot, maxShots, reelCaptions, timeline,
+import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, Minus, Play,
+  Plus, Square, Trash2, VolumeX } from 'lucide-react';
+import { checkSources, fps, maxFrames, maxShot, maxShots, reelCaptions, replaceCaption, sceneRanges, timeline,
   verifyReelRelease, type CaptionPosition, type Shot } from '../../lib/production/reel';
 import type { Clip, FrameStyle } from '../../lib/production/reel-render';
 
-type Props = { revision: number; body: string; language: 'en' | 'ru'; release: string | null };
+import type { FormState } from './forms';
+
+type Props = {
+  edit?: { id: string; title: string; action: (state: FormState, form: FormData) => Promise<FormState> };
+  revision: number; body: string; language: 'en' | 'ru'; release: string | null };
 const seconds = (f: number) => (f / fps).toFixed(2).replace('.', ',');
 const explain = (err: unknown) => err instanceof Error && /^[А-ЯЁ]/u.test(err.message)
   ? err.message : 'Не удалось обработать видео. Попробуйте короткий MP4 H.264 без звука.';
@@ -14,19 +19,103 @@ const explain = (err: unknown) => err instanceof Error && /^[А-ЯЁ]/u.test(err
 // Preserve files across workflow transitions within this publication only.
 // Every new revision discards the old render, confirmations and any in-flight work.
 export function ReelStudio(props: Props) {
-  const [clips, setClips] = useState<Clip[]>([]);
+  const cut = useCut();
   return <details className="audit reel">
     <summary><Clapperboard size={18} aria-hidden /> Смонтировать Reels</summary>
-    <Cut key={props.revision} {...props} clips={clips} setClips={setClips} />
+    <Cut key={props.revision} {...props} {...cut} />
   </details>;
 }
 
-function Cut({ body, revision, language, release, clips, setClips }: Props & {
-  clips: Clip[]; setClips: (items: Clip[]) => void;
+function ShotPreview({ clip, index, style, poster, issue }: {
+  clip: Clip; index: number; style: FrameStyle; poster?: string; issue?: string;
 }) {
+  const display = useRef<HTMLCanvasElement>(null);
+  const playback = useRef<AbortController | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [error,setError] = useState('');
+  useEffect(() => () => playback.current?.abort(), []);
+  async function toggle() {
+    if (playback.current) {
+      playback.current.abort();
+      playback.current = null;
+      setPlaying(false);
+      return;
+    }
+    const controller = new AbortController();
+    playback.current = controller;
+    setError(''); setPlaying(true);
+    try {
+      const {playScene} = await import('../../lib/production/reel-render');
+      if (!controller.signal.aborted && display.current) {
+        await playScene(display.current,clip,style,index,controller.signal);
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) setError(explain(e));
+    } finally {
+      if (playback.current === controller && !controller.signal.aborted) {
+        playback.current = null;
+        setPlaying(false);
+      }
+    }
+  }
+
+  return <button type="button" className="reel-still" aria-label={playing?'Остановить просмотр':'Посмотреть сцену без звука'}
+    onClick={toggle} disabled={!poster} style={{backgroundImage:'url('+(poster || clip.thumb)+')'}}>
+    <canvas ref={display} hidden={!playing} width="360" height="640" />
+    {!poster ? <small>{issue || 'Загружаем кадр…'}</small> : error ? <small>{error}</small> :
+      <span>{playing ? <Square size={13} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</span>}
+  </button>;
+}
+
+const timeCode = (frames: number) => String(Math.floor(frames / (fps*60))).padStart(2,'0') +
+  ':' + seconds(frames % (fps*60)).padStart(5,'0');
+
+function useCut() {
+  const [clips, setClips] = useState<Clip[]>([]);
   const [index, select] = useState(0);
+  const [board, setBoard] = useState(true);
   const [position, setPosition] = useState<CaptionPosition>('bottom');
   const [sound, setSound] = useState(false);
+  const thumbnails = useThumbnails(clips);
+  return {clips, setClips, index, select, board, setBoard, position, setPosition, sound, setSound, thumbnails};
+}
+
+const thumbKey = (c: Clip) => [c.id,c.start,c.focus,c.zoom].join('/');
+
+// Decode trimmed posters one at a time. Discard frames for removed or recropped clips.
+function useThumbnails(clips: Clip[]) {
+  const cache = useRef(new Map<string,string>());
+  const [thumbnails, update] = useState<Record<string,string>>({});
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(async () => {
+      const keep = new Set(clips.map(thumbKey));
+      for (const key of cache.current.keys()) if (!keep.has(key)) cache.current.delete(key);
+      update(Object.fromEntries(cache.current));
+      for (const clip of clips) {
+        const key = thumbKey(clip);
+        if (!current) return;
+        if (cache.current.has(key) || (!clip.start && clip.zoom === 1 && clip.focus === .5)) continue;
+        try {
+          const {clipThumbnail} = await import('../../lib/production/reel-render');
+          const image = await clipThumbnail(clip);
+          if (!current) return;
+          cache.current.set(key,image);
+          update(Object.fromEntries(cache.current));
+        } catch { /* The full preview surfaces decoding errors. */ }
+      }
+    },180);
+    return () => {current=false; clearTimeout(timer);};
+  }, [clips]);
+  return thumbnails;
+}
+
+async function disabledEdit(): Promise<FormState> {
+  return {error:'Титры можно редактировать только в черновике.'};
+}
+
+function Cut({ body, revision, language, release, edit, clips, setClips, index, select, board, setBoard,
+  position, setPosition, sound, setSound, thumbnails }: Props & ReturnType<typeof useCut>) {
   const [checked, check] = useState(false);
   const [reviewed, review] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -38,9 +127,31 @@ function Cut({ body, revision, language, release, clips, setClips }: Props & {
   const clip = clips[index];
   const frames = clips.reduce((n, c) => n + c.frames, 0);
   const hasAudio = clips.some(c => c.sound);
+  const maxLength = clip ? Math.min(maxShot,clip.sourceFrames-clip.start) : 0;
+  const [pendingCaption, writeCaption] = useState<string | null>(null);
+  const [submitState, submitCaption, saving] = useActionState(edit?.action ?? disabledEdit, {});
+  const heading = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  function openScene(i: number) {
+    select(i); fail(''); setBoard(false);
+    heading.current?.scrollIntoView({block:'start'});
+  }
+  useEffect(() => {
+    const row = strip.current;
+    const active = row?.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+    if (!board && active && row) row.scrollLeft = active.offsetLeft - (row.clientWidth-active.offsetWidth)/2;
+  }, [index,board,ready]);
+  const ranges = sceneRanges(clips);
+  const scene = ranges[index];
+  const baseCaptions = useMemo(()=>reelCaptions(body),[body]);
+  const caption = baseCaptions[index] ?? '';
+  const writing = pendingCaption !== null && pendingCaption !== caption;
+  const updatedScript = writing ? replaceCaption(body,index,pendingCaption,language) : null;
+  const cutKey = clip && [thumbKey(clip),clip.frames,position,index,pendingCaption].join(':');
   const style = useMemo<FrameStyle>(() => ({
-    captions: reelCaptions(body), position, draft: !release, language,
-  }), [position, body, release, language]);
+    captions: baseCaptions.map((text,i)=>i===index ? pendingCaption ?? text : text),
+    position, draft: !release, language,
+  }), [position, baseCaptions, pendingCaption, index, release, language]);
   const mismatch = position !== 'off' && clips.length !== style.captions.length;
   const [still, show] = useState<{ clip: Clip; style: FrameStyle; index: number; src?: string; issue?: string }>();
   const current = still && still.clip === clip && still.style === style && still.index === index ? still : undefined;
@@ -48,7 +159,7 @@ function Cut({ body, revision, language, release, clips, setClips }: Props & {
   useEffect(() => () => task.current?.abort(), []);
   useEffect(() => () => { if (ready) URL.revokeObjectURL(ready); }, [ready]);
   useEffect(() => {
-    if (!clip || ready || busy) return;
+    if (!clip || ready || busy || board) return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
@@ -60,7 +171,7 @@ function Cut({ body, revision, language, release, clips, setClips }: Props & {
       }
     }, 140);
     return () => { active = false; clearTimeout(timer); };
-  }, [clip, style, index, busy, ready]);
+  }, [clip, style, index, busy, ready, board]);
 
   function invalidate() {
     setReady(''); review(false); fail('');
@@ -111,12 +222,13 @@ function Cut({ body, revision, language, release, clips, setClips }: Props & {
         added.push(await inspectClip(file));
       }
       signal.throwIfAborted();
-      invalidate(); check(false); select(clips.length);
+      invalidate(); check(false); select(clips.length); setBoard(true);
       setClips([...clips, ...added]);
     });
   }
 
   function render() {
+    if (writing) return;
     void run(async signal => {
       invalidate();
       timeline(clips);
@@ -144,19 +256,112 @@ function Cut({ body, revision, language, release, clips, setClips }: Props & {
   }
 
   return <div className="reel-body">
-    <p className="stage-hint">9:16 · 1080 × 1920 · до 30 с · {release ? 'Версия ' + revision : 'Проба с пометкой черновика'}</p>
+    {(!clip || ready) && <p className="stage-hint">9:16 · 1080 × 1920 · до 30 с · {release ? 'Версия ' + revision : 'Проба с пометкой черновика'}</p>}
     {!clips.length && <>
-      <p>Выберите от 2 до 10 видео. Каждый абзац сценария станет титром одной сцены. Для сценария с указаниями выделите внутри абзаца строку «Титр: …».</p>
+      <p>Выберите от 2 до 10 видео. Каждый абзац сценария станет титром одной сцены. Для титра отдельно от указаний добавьте строку «Титр: …».</p>
       <p className="stage-hint">MP4 или MOV до 48 МБ каждый. Сборка идёт в браузере. Исходники остаются на устройстве. После закрытия страницы видео нужно выбрать заново.</p>
     </>}
-    {clip && <div ref={stage} className="reel-stage">
-      {ready ? <video key={ready} controls playsInline src={ready} preload="metadata" aria-label="Готовый монтаж" /> :
-        <div className="reel-still" role="img" aria-label={'Начало сцены ' + (index + 1)}
-          style={{ backgroundImage: 'url(' + (current?.src || clip.thumb) + ')' }}>
-          {!current?.src && <small>{current?.issue || (progress !== null ? 'Сборка…' : 'Загружаем кадр…')}</small>}
-        </div>}
-      <div className="reel-time"><span>{ready ? 'Предпросмотр MP4' : 'Сцена ' + (index + 1) + ' из ' + clips.length}</span>
-        <span>{seconds(frames)} с</span></div>
+    {clip && !ready && <div className="shot-workspace" ref={heading} data-writing={writing}>
+      {board ? <>
+        <div className="shot-head">
+          <h3>Раскадровка</h3>
+          <span><Clock3 size={15}/>{seconds(frames)} с</span>
+        </div>
+        <p className="stage-hint">Выберите сцену, чтобы изменить кадры и титр.</p>
+        <div className="shot-board" aria-label="Сцены ролика" role="group">
+          {clips.map((item,i)=><button type="button" className="shot-card" key={item.id} disabled={busy}
+            onClick={()=>openScene(i)} aria-label={'Сцена '+(i+1)} aria-describedby={'shot-text-'+i}>
+            <span className="shot-poster" style={{backgroundImage:'url('+(thumbnails[thumbKey(item)] || item.thumb)+')'}}>
+              <span>{String(i+1).padStart(2,'0')}</span>
+            </span>
+            <span className="shot-description" id={'shot-text-'+i}>
+              <span className="shot-clock">{timeCode(ranges[i].start)} — {timeCode(ranges[i].end)}</span>
+              <strong>{baseCaptions[i] || 'Без титра'}</strong>
+              <span className="shot-length"><Film size={13} />{seconds(item.frames)} с</span>
+            </span>
+            <ChevronRight className="shot-next" size={18} />
+          </button>)}
+        </div>
+      </> : <>
+        <div className="shot-head">
+          <button type="button" className="shot-back" disabled={busy || writing} onClick={()=>{setBoard(true);fail('');}}>
+            <ChevronLeft size={18}/>Все сцены</button>
+          <b>Сцена {index+1} из {clips.length}</b>
+        </div>
+        <div className="reel-stage shot-view">
+          {!busy && <ShotPreview key={cutKey} clip={clip} style={style} index={index} poster={current?.src} issue={current?.issue}/>}
+          <div className="reel-time">
+            <span>{timeCode(scene.start)} — {timeCode(scene.end)}</span>
+            <span><VolumeX size={14} /> Просмотр</span>
+          </div>
+        </div>
+        <div className="reel-strip" aria-label="Порядок сцен" ref={strip}>
+          {clips.map((item, i) =>
+            <button type="button" key={item.id} disabled={busy || writing} aria-label={'Сцена ' + (i + 1)}
+              aria-pressed={i===index} style={{ backgroundImage: 'url(' + (thumbnails[thumbKey(item)] || item.thumb) + ')' }}
+              onClick={() => openScene(i)}><span>{i+1}</span></button>)}
+        </div>
+        {edit && baseCaptions[index] !== undefined && position !== 'off' ?
+          <form action={submitCaption} className="shot-caption">
+            <label>Титр сцены
+              <input type="text" maxLength={300} disabled={busy || saving} value={pendingCaption ?? caption}
+                onChange={e=>{invalidate();writeCaption(e.target.value===caption ? null : e.target.value);}} />
+            </label>
+            {writing && <>
+              <input type="hidden" name="operation" value="edit" />
+              <input type="hidden" name="publication" value={edit.id} />
+              <input type="hidden" name="revision" value={revision} />
+              <input type="hidden" name="format" value="Reels storyboard" />
+              <input type="hidden" name="title" value={edit.title} />
+              <input type="hidden" name="body" value={updatedScript ?? ''} />
+              {submitState.error && <p role="alert">{submitState.error}</p>}
+              {!updatedScript && <p role="alert">Введите непустой титр и проверьте длину сценария.</p>}
+              <div className="shot-buttons">
+                <button className="button secondary" type="button" disabled={saving} onClick={()=>writeCaption(null)}>Отмена</button>
+                <button className="button primary" disabled={!updatedScript || saving || !!current?.issue}>
+                  {saving?'Сохраняем…':'Сохранить титр'}</button>
+              </div>
+            </>}
+          </form> : !edit && <p className="stage-hint">Для изменения титров верните материал в черновик.</p>}
+        <fieldset disabled={busy || writing}>
+          <div className="shot-trim">
+            <span>Длительность<small>Шаг 0,5 с</small></span>
+            <button type="button" aria-label="Сократить на полсекунды" disabled={clip.frames<=fps}
+              onClick={()=>adjust({frames:Math.max(fps,clip.frames-fps/2)})}><Minus size={17}/></button>
+            <strong>{seconds(clip.frames)} с</strong>
+            <button type="button" aria-label="Удлинить на полсекунды" disabled={clip.frames>=maxLength}
+              onClick={()=>adjust({frames:Math.min(maxLength,clip.frames+fps/2)})}><Plus size={17}/></button>
+          </div>
+          <details className="shot-detail"><summary>Точная обрезка <span>24 кадра/с</span></summary>
+            <label>Начало в исходнике · {seconds(clip.start)} с
+              <input type="range" min={0} max={clip.sourceFrames - fps} value={clip.start}
+                onChange={e => {const start = Number(e.target.value); adjust({ start, frames: Math.min(clip.frames, clip.sourceFrames - start) });}} /></label>
+            <label>Длительность · {seconds(clip.frames)} с
+              <input type="range" min={fps} max={maxLength} value={clip.frames}
+                onChange={e => adjust({ frames: Number(e.target.value) })} /></label>
+          </details>
+          <details className="shot-detail"><summary>Кадрирование и титры</summary>
+            <label>Масштаб · {clip.zoom.toFixed(2)}×
+              <input type="range" min="1" max="2" step=".01" value={clip.zoom} onChange={e => adjust({ zoom: Number(e.target.value) })} /></label>
+            <label>Сместить влево или вправо
+              <input type="range" min="0" max="1" step=".01" value={clip.focus} onChange={e => adjust({ focus: Number(e.target.value) })} /></label>
+            <label>Титры для всего ролика
+              <select value={position} onChange={e => {invalidate(); setPosition(e.target.value as CaptionPosition);}}>
+                <option value="bottom">Внизу</option><option value="top">Вверху</option><option value="off">Без титров</option>
+              </select></label>
+          </details>
+          <div className="reel-tools">
+            <button className="button secondary" type="button" aria-label="Переместить раньше" disabled={!index} onClick={() => move(-1)}><ArrowLeft size={17}/>Раньше</button>
+            <button className="button secondary" type="button" aria-label="Переместить позже" disabled={index === clips.length - 1} onClick={() => move(1)}>Позже<ArrowRight size={17}/></button>
+            <button className="button secondary" type="button" aria-label="Убрать сцену" onClick={() => move(0)}><Trash2 size={17}/></button>
+          </div>
+          <p className="stage-hint">Стрелки меняют порядок видео. Титры остаются в порядке сценария.</p>
+        </fieldset>
+      </>}
+    </div>}
+    {ready && <div ref={stage} className="reel-stage">
+      <video key={ready} controls playsInline src={ready} preload="metadata" aria-label="Готовый монтаж" />
+      <div className="reel-time"><span>Предпросмотр MP4</span><span>{seconds(frames)} с</span></div>
     </div>}
     {ready && <>
       <label className="reel-check"><input type="checkbox" checked={reviewed} onChange={e => review(e.target.checked)} />
@@ -165,35 +370,7 @@ function Cut({ body, revision, language, release, clips, setClips }: Props & {
         {release ? 'Скачать MP4' : 'Скачать пробный MP4'}</button>
       <button type="button" className="button secondary" disabled={busy} onClick={invalidate}>Вернуться к монтажу</button>
     </>}
-    {!ready && <fieldset disabled={busy}>
-      {clip && <>
-        <div className="reel-strip" aria-label="Порядок сцен">{clips.map((item, i) =>
-          <button type="button" key={item.id} aria-label={'Сцена ' + (i + 1)} aria-pressed={i === index}
-            style={{ backgroundImage: 'url(' + item.thumb + ')' }} onClick={() => {select(i); fail('');}}>
-            <span>{i + 1}</span></button>)}</div>
-        <div className="reel-tools">
-          <button className="button secondary" type="button" aria-label="Переместить раньше" disabled={!index} onClick={() => move(-1)}><ArrowLeft size={18} /></button>
-          <button className="button secondary" type="button" aria-label="Переместить позже" disabled={index === clips.length - 1} onClick={() => move(1)}><ArrowRight size={18} /></button>
-          <button className="button secondary" type="button" aria-label="Убрать сцену" onClick={() => move(0)}><Trash2 size={17} /></button>
-        </div>
-        <label>Начало · {seconds(clip.start)} с
-          <input type="range" min={0} max={clip.sourceFrames - fps} value={clip.start}
-            onChange={e => {const start = Number(e.target.value); adjust({ start, frames: Math.min(clip.frames, clip.sourceFrames - start) });}} /></label>
-        <label>Длительность · {seconds(clip.frames)} с
-          <input type="range" min={fps} max={Math.min(maxShot, clip.sourceFrames - clip.start)} value={clip.frames}
-            onChange={e => adjust({ frames: Number(e.target.value) })} /></label>
-        <details><summary>Кадрирование и титры</summary>
-          <label>Масштаб · {clip.zoom.toFixed(2)}×
-            <input type="range" min="1" max="2" step=".01" value={clip.zoom} onChange={e => adjust({ zoom: Number(e.target.value) })} /></label>
-          <label>Сместить влево или вправо
-            <input type="range" min="0" max="1" step=".01" value={clip.focus} onChange={e => adjust({ focus: Number(e.target.value) })} /></label>
-          <label>Титры для всего ролика
-            <select value={position} onChange={e => {invalidate(); setPosition(e.target.value as CaptionPosition);}}>
-              <option value="bottom">Внизу</option><option value="top">Вверху</option><option value="off">Без титров</option>
-            </select></label>
-          <p className="stage-hint">Текст следует порядку абзацев. Кнопки со стрелками меняют видеоряд.</p>
-        </details>
-      </>}
+    {!ready && <fieldset disabled={busy || writing}>
       {clips.length < maxShots && <label className="button secondary reel-files"><Film size={17} />
         {clip ? 'Добавить видео' : 'Выбрать видео'}
         <input aria-label="Выбрать видео для монтажа" type="file" multiple accept="video/mp4,video/quicktime,.mov,.mp4,.m4v"

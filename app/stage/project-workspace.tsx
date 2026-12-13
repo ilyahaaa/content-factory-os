@@ -138,6 +138,7 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
       {selected.format === 'Reels storyboard' && selected.body.trim() && !linked && role !== 'reviewer' &&
         ['draft', 'in_review', 'approved', 'scheduled'].includes(selected.status) &&
         <ReelStudio key={selected.id} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
+          edit={editable && selected.status==='draft' ? {id:selected.id,title:selected.title,action} : undefined}
           release={release ? release + '&as=txt' : null} />}
     </section>}
     {!selected && <section className="panel studio-list" aria-labelledby="stage-publications">

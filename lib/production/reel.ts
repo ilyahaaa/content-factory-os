@@ -35,6 +35,16 @@ export function shotDefaults(seconds: number, w: number, h: number): Shot {
   return { sourceFrames, start: 0, frames: Math.min(3 * fps, sourceFrames), focus: .5, zoom: 1 };
 }
 
+// Display cumulative positions even while a cut is too short or too long for export.
+export function sceneRanges(shots: readonly Pick<Shot, 'frames'>[]) {
+  let end = 0;
+  return shots.map(({ frames }) => {
+    const start = end;
+    end += frames;
+    return { start, end };
+  });
+}
+
 export function timeline(shots: readonly Shot[]) {
   if (shots.length < 2 || shots.length > maxShots) throw new Error('Выберите от 2 до 10 сцен.');
   let total = 0;
@@ -59,6 +69,26 @@ export function reelCaptions(body: string) {
     const explicit = p.match(/^(?:Caption|Титр):[ \t]*([^\r\n]*)/imu);
     return (explicit ? explicit[1] : p).replace(/\s+/gu, ' ').trim();
   });
+}
+
+// Keep direction lines, manual-import warnings, blank lines and other scenes intact.
+export function replaceCaption(body: string, scene: number, value: string, language: 'en' | 'ru') {
+  const caption = value.trim();
+  if (!caption || /[\r\n]/u.test(value) || !Number.isInteger(scene) || scene < 0) return null;
+  let index = 0;
+  let replaced = false;
+  const updated = body.split(/(\r?\n\s*\r?\n)/u).map((part, i) => {
+    if (i % 2 || !part.trim() || part.trim() === 'Manual import · Verify sources before approval.') return part;
+    if (index++ !== scene) return part;
+    replaced = true;
+    const prefix = /^(\s*(?:Caption|Титр):[ \t]*)[^\r\n]*/imu;
+    if (prefix.test(part)) return part.replace(prefix, (_, label: string) => label + caption);
+    if (!/[\r\n]/u.test(part)) return caption;
+    const label = language === 'ru' ? 'Титр: ' : 'Caption: ';
+    return part + (part.includes('\r\n') ? '\r\n' : '\n') + label + caption;
+  }).join('');
+  if (!replaced || updated.length > 20000 || reelCaptions(updated)[scene] !== caption.replace(/\s+/gu,' ')) return null;
+  return updated;
 }
 
 export function captionLines(caption: string, measure: (text: string) => number) {

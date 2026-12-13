@@ -110,8 +110,18 @@ async function captureReel(projectUrl, scratch) {
   await send('DOM.setFileInputFiles', {nodeId,files:clips});
   const ready = await waitFor('two readable clips', () => evaluate(`
     document.querySelector('.reel [role=alert]')?.innerText ||
-    document.querySelectorAll('.reel-strip button').length === 2`));
+    document.querySelectorAll('.shot-card').length === 2`));
   assert.equal(ready, true);
+  await evaluate(`document.querySelector('.shot-workspace').scrollIntoView()`);
+  const board = await send('Page.captureScreenshot', { format:'png', captureBeyondViewport:false });
+  await writeFile(output + '/reel-board-mobile.png', Buffer.from(board.data,'base64'));
+  await evaluate(`document.querySelector('.shot-card').click()`);
+  await waitFor('scene controls', () => evaluate(`document.querySelectorAll('.reel-strip button').length === 2`));
+  assert.equal(await evaluate(`document.querySelector('.shot-caption input').value`),'A different view.');
+  await evaluate(`document.querySelector('[aria-label="Сократить на полсекунды"]').click()`);
+  await waitFor('minimum scene length', () => evaluate(`document.querySelector('[aria-label="Сократить на полсекунды"]').disabled`));
+  await evaluate(`document.querySelector('[aria-label="Удлинить на полсекунды"]').click()`);
+  await waitFor('source duration limit', () => evaluate(`document.querySelector('[aria-label="Удлинить на полсекунды"]').disabled`));
   await evaluate(`
     document.querySelector('.reel [aria-label="Переместить позже"]').click();
     document.querySelector('.reel').scrollIntoView();

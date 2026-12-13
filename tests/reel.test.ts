@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionLines, checkSources, cropRect, fps, reelCaptions, shotDefaults, timeline, verifyReelRelease } from '../lib/production/reel.ts';
+import { captionLines, checkSources, cropRect, fps, reelCaptions, replaceCaption, sceneRanges, shotDefaults, timeline, verifyReelRelease } from '../lib/production/reel.ts';
 
 const sample = shotDefaults(6, 1920, 1080);
 test('Reels use integer frame offsets across cuts and never reach outside each video', () => {
@@ -61,4 +61,27 @@ test('Clean video export requires successful exact revision text, without cache 
     fetchMock.mock.mockImplementation(async () => res);
     await assert.rejects(verifyReelRelease('/stage/export', text));
   }
+});
+
+test('Reel board tracks edits without accumulating rounded seconds', () => {
+  const clips = [64,68,59,59,80].map(frames => ({frames}));
+  assert.deepEqual(sceneRanges(clips).at(-1),{start:250,end:330});
+  clips[2].frames -= fps / 2;
+  assert.deepEqual(sceneRanges(clips),[
+    {start:0,end:64},{start:64,end:132},{start:132,end:179},{start:179,end:238},{start:238,end:318},
+  ]);
+  assert.deepEqual(sceneRanges([]),[]);
+});
+test('Editing one caption keeps shot notes, manual provenance, separators and other copy', () => {
+  const marker = 'Manual import · Verify sources before approval.\r\n\r\n';
+  const original = marker + 'A walk\r\n\r\nPan right\r\nCaption: Market\r\n\r\nТитр: Финал';
+  const change = replaceCaption(original,1,'$1 coffee','en');
+  assert.equal(change,original.replace('Market','$1 coffee'));
+  assert.equal(replaceCaption(original,2,'Домой','ru'),original.replace('Финал','Домой'));
+  assert.equal(replaceCaption(original,0,'Morning','en'),original.replace('A walk','Morning'));
+  assert.equal(replaceCaption('Сцена 1\nКрупный план',0,'Утро','ru'),'Сцена 1\nКрупный план\nТитр: Утро');
+  assert.equal(replaceCaption(original,0,'One\n\nTwo','en'),null);
+  assert.equal(replaceCaption(original,0,marker.trim(),'en'),null);
+  assert.equal(replaceCaption(original,10,'Other','en'),null);
+  assert.equal(replaceCaption(original,0,'  ','en'),null);
 });

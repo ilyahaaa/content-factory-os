@@ -103,18 +103,18 @@
 .reel > summary svg { display: inline-block; vertical-align: text-bottom; margin-right: 4px; }
 .reel-body, .reel-body fieldset { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; min-width: 0; border: 0; padding: 0; }
 .reel-stage { background: #16231f; color: white; border-radius: 16px; padding: 12px; }
-.reel-still, .reel-stage video {
+.reel-stage video {
   display: grid; place-items: center; aspect-ratio: 9/16; width: min(100%, 255px, 27dvh);
   margin: auto; border-radius: 8px; background: #121212 center / cover no-repeat;
 }
 .reel-still small { background: #16231fee; padding: 10px; }
 .reel-time { display: flex; font-size: .83rem; justify-content: space-between; margin-top: 10px; font-variant-numeric: tabular-nums; }
 .reel-strip, .reel-tools { display: flex; gap: 8px; }
-.reel-strip { overflow-x: auto; padding: 4px; }
-.reel-strip button { position: relative; flex: 0 0 50px; height: 74px; background: #17352b center / cover; border-radius: 8px; }
+.reel-strip { position:relative; overflow-x:auto; padding:4px; scrollbar-width:thin; }
+.reel-strip button { position: relative; flex: 0 0 calc((100% - 32px) / 5); min-width: 44px; height: 66px; background: #17352b center / cover; border-radius: 8px; }
 .reel-strip button[aria-pressed=true] { outline: 2px solid var(--violet); outline-offset: 2px; }
 .reel-strip span { position: absolute; left: 3px; bottom: 3px; padding: 1px 5px; background: #12271fdb; color: white; border-radius: 5px; font-size: .78rem; }
-.reel-tools .button { min-width: 48px; }
+.reel-tools .button { min-width:44px; display:flex; align-items:center; justify-content:center; padding:7px; gap:4px; font-size:.86rem; }
 .reel-tools .button:last-child { margin-left: auto; }
 .reel-body label { font-size: .92rem; font-weight: 600; }
 .reel-body .reel-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
@@ -126,6 +126,71 @@
 .reel-files input[type=file] { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .reel-body .reel-license, .reel-body .reel-license summary { font-size: .8rem; color: var(--muted); }
 .reel-license a { text-decoration: underline; }
+.shot-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; scroll-margin-top:8px; }
+.stage-editor:has(.shot-workspace[data-writing=true]) .saved-actions { display:none; }
+.shot-head, .shot-head span, .shot-back, .shot-length, .reel-time span, .shot-buttons {
+  display:flex; align-items:center; gap:6px;
+}
+.shot-head { justify-content:space-between; min-height:44px; }
+.shot-head h3 { font-weight:680; font-size:1.4rem; letter-spacing:-.04em; }
+.shot-head span, .shot-back { color:var(--violet); font-weight:600; font-size:.94rem; }
+.shot-back { min-height:44px; margin-left:-5px; cursor:pointer; }
+.shot-workspace button:disabled { opacity:.48; cursor:default; }
+.shot-head + .stage-hint { margin:-5px 0 4px; }
+.shot-board { display:grid; gap:10px; }
+.shot-card {
+  display:grid; align-items:center; grid-template-columns:78px minmax(0,1fr) 16px; text-align:left;
+  gap:14px; padding:7px 11px 7px 7px; border:1px solid var(--line); border-radius:15px;
+  background:#fcfcfa; cursor:pointer; color:inherit;
+}
+.shot-card:hover, .shot-card:focus-visible { background:var(--leaf); border-color:#bbd3c4; }
+.shot-poster { display:block; height:100px; background:#203a32 center / cover; border-radius:10px; padding:6px; }
+.shot-poster span {
+  display:block; width:max-content; background:#101e19bd; color:white; padding:2px 6px;
+  border-radius:6px; font-size:.75rem; font-weight:600; font-variant-numeric:tabular-nums;
+}
+.shot-description { display:grid; gap:7px; }
+.shot-description strong { font:400 1.18rem/1.15 Georgia,serif; overflow-wrap:anywhere; }
+.shot-clock, .shot-length, .shot-trim { font-variant-numeric:tabular-nums; }
+.shot-clock { font-size:.78rem; color:var(--violet); font-weight:600; }
+.shot-length, .shot-next { font-size:.8rem; color:var(--muted); }
+.shot-view { padding:10px 12px; }
+.shot-view .reel-time { margin-top:8px; color:#e4eee6; font-size:.8rem; }
+.reel-still {
+  display:grid; position:relative; place-items:center; width:min(100%,225px,22dvh); aspect-ratio:9/16;
+  background:#121212 center / cover no-repeat; color:white; margin:auto; border-radius:8px; cursor:pointer;
+  overflow:hidden;
+}
+.reel-still:disabled { opacity:1 !important; }
+.reel-still canvas { width:100%; height:100%; position:absolute; inset:0; }
+.reel-still > span {
+  position:absolute; display:grid; place-items:center; width:44px; height:44px; border-radius:100%;
+  inset:auto auto 10px 50%; transform:translateX(-50%); background:#14241fc9; border:1px solid #ffffff99;
+}
+.shot-caption { display:grid; gap:10px; }
+.shot-caption input[type=text] {
+  width:100%; display:block; margin-top:5px; border:1px solid var(--line); border-radius:10px;
+  padding:10px; font-weight:400;
+}
+.shot-buttons button:last-child { flex:1; }
+.shot-trim { display:flex; align-items:center; font-size:.91rem; gap:6px; font-weight:600; }
+.shot-trim span { margin-right:auto; }
+.shot-trim small { display:block; font-size:.75rem; color:var(--muted); font-weight:400; }
+.shot-trim button { width:44px; height:44px; display:grid; place-items:center; border-radius:12px; background:var(--leaf); color:var(--violet); cursor:pointer; }
+.shot-trim strong { min-width:54px; text-align:center; }
+.shot-detail { border-top:1px solid var(--line); }
+.shot-detail summary span { color:var(--muted); float:right; font-size:.78rem; font-weight:400; }
+.shot-detail label { display:block; margin:4px 0 10px; }
+.shot-detail input[type=range] { height:36px; }
+@media(max-width:365px) {
+  .shot-card { grid-template-columns:60px minmax(0,1fr) 13px; gap:8px; padding-right:8px; }
+  .shot-clock, .shot-length { font-size:.72rem; }
+  .shot-trim, .shot-view .reel-time { font-size:.8rem; gap:3px; }
+  .shot-trim strong { min-width:45px; }
+  .shot-poster { height:95px; }
+  .shot-head h3 { font-size:1.26rem; }
+  .reel-tools { gap:4px; }
+}
 .month-plan { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
 .month-plan .field, .month-plan textarea { width:100%; min-width:0; }
 .month-plan :is(input,textarea,select) { max-width:100%; }

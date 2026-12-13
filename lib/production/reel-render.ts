@@ -91,7 +91,7 @@ export async function clipThumbnail(clip: Clip) {
 
 // Decode only this interval and paint at display resolution, without encoding an MP4.
 export async function playScene(canvas: HTMLCanvasElement, clip: Clip, style: FrameStyle,
-  scene: number, signal: AbortSignal) {
+  scene: number, signal: AbortSignal, onFirstFrame: () => void) {
   const ctx = canvas.getContext('2d', {alpha:false});
   if (!ctx) throw new Error('Не удалось открыть просмотр.');
   await withVideo(clip.file, async (sink, first) => {
@@ -109,21 +109,26 @@ export async function playScene(canvas: HTMLCanvasElement, clip: Clip, style: Fr
       ctx.scale(canvas.width / width, canvas.height / height);
       lettering(ctx, style, scene);
       ctx.restore();
+      if (frame === 0) onFirstFrame();
       frame++;
     }
     await new Promise(resolve => setTimeout(resolve,1000/fps));
   }, clip, canvas.width);
 }
 
-export async function poster(clip: Clip, style: FrameStyle, scene: number) {
+export async function poster(clip: Clip) {
   return withVideo(clip.file, async (sink, first) => {
     const frame = await sink.getCanvas(first + clip.start / fps);
     if (!frame) throw new Error('Не удалось показать кадр.');
-    const ctx = surface(540);
-    ctx.drawImage(frame.canvas, 0, 0);
-    ctx.scale(.5, .5);
-    lettering(ctx, style, scene);
-    return ctx.canvas.toDataURL('image/jpeg', .89);
+    const base = surface(540);
+    base.drawImage(frame.canvas, 0, 0);
+    return (style: FrameStyle, scene: number) => {
+      const ctx = surface(540);
+      ctx.drawImage(base.canvas, 0, 0);
+      ctx.scale(.5, .5);
+      lettering(ctx, style, scene);
+      return ctx.canvas.toDataURL('image/jpeg', .89);
+    };
   }, clip, 540);
 }
 

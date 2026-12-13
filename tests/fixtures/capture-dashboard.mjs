@@ -118,8 +118,10 @@ async function captureReel(projectUrl, scratch) {
   await evaluate(`document.querySelector('.shot-card').click()`);
   await waitFor('scene controls', () => evaluate(`document.querySelectorAll('.reel-strip button').length === 2`));
   assert.equal(await evaluate(`document.querySelector('.shot-caption input').value`),'A different view.');
+  await waitFor('first scene poster', () => evaluate(`!!document.querySelector('.reel-still:enabled')`));
   await evaluate(`document.querySelector('[aria-label="Сократить на полсекунды"]').click()`);
   await waitFor('minimum scene length', () => evaluate(`document.querySelector('[aria-label="Сократить на полсекунды"]').disabled`));
+  assert.ok(await evaluate(`!!document.querySelector('.reel-still:enabled')`),'Trimming the end keeps the current first frame');
   await evaluate(`document.querySelector('[aria-label="Удлинить на полсекунды"]').click()`);
   await waitFor('source duration limit', () => evaluate(`document.querySelector('[aria-label="Удлинить на полсекунды"]').disabled`));
   await evaluate(`

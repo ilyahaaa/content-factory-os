@@ -32,6 +32,7 @@ function ShotPreview({ clip, index, style, poster, issue }: {
   const display = useRef<HTMLCanvasElement>(null);
   const playback = useRef<AbortController | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [error,setError] = useState('');
   useEffect(() => () => playback.current?.abort(), []);
   async function toggle() {
@@ -43,11 +44,11 @@ function ShotPreview({ clip, index, style, poster, issue }: {
     }
     const controller = new AbortController();
     playback.current = controller;
-    setError(''); setPlaying(true);
+    setError(''); setVisible(false); setPlaying(true);
     try {
       const {playScene} = await import('../../lib/production/reel-render');
       if (!controller.signal.aborted && display.current) {
-        await playScene(display.current,clip,style,index,controller.signal);
+        await playScene(display.current,clip,style,index,controller.signal, () => setVisible(true));
       }
     } catch (e) {
       if (!controller.signal.aborted) setError(explain(e));
@@ -61,7 +62,7 @@ function ShotPreview({ clip, index, style, poster, issue }: {
 
   return <button type="button" className="reel-still" aria-label={playing?'Остановить просмотр':'Посмотреть сцену без звука'}
     onClick={toggle} disabled={!poster} style={{backgroundImage:'url('+(poster || clip.thumb)+')'}}>
-    <canvas ref={display} hidden={!playing} width="360" height="640" />
+    <canvas ref={display} hidden={!playing || !visible} width="360" height="640" />
     {!poster ? <small>{issue || 'Загружаем кадр…'}</small> : error ? <small>{error}</small> :
       <span>{playing ? <Square size={13} fill="currentColor"/> : <Play size={16} fill="currentColor"/>}</span>}
   </button>;
@@ -153,25 +154,32 @@ function Cut({ body, revision, language, release, edit, clips, setClips, index, 
     position, draft: !release, language,
   }), [position, baseCaptions, pendingCaption, index, release, language]);
   const mismatch = position !== 'off' && clips.length !== style.captions.length;
-  const [still, show] = useState<{ clip: Clip; style: FrameStyle; index: number; src?: string; issue?: string }>();
-  const current = still && still.clip === clip && still.style === style && still.index === index ? still : undefined;
+  // Only a new source frame or crop needs a decode. Typing a caption just repaints the still.
+  const frameKey = clip && thumbKey(clip);
+  const [still, show] = useState<{ key: string; paint?: (style: FrameStyle, scene: number) => string; issue?: string }>();
+  const current = useMemo(() => {
+    if (!still || still.key !== frameKey) return;
+    if (!still.paint) return {issue:still.issue};
+    try { return {src:still.paint(style,index)}; }
+    catch (e) { return {issue:explain(e)}; }
+  }, [still,frameKey,style,index]);
 
   useEffect(() => () => task.current?.abort(), []);
   useEffect(() => () => { if (ready) URL.revokeObjectURL(ready); }, [ready]);
   useEffect(() => {
-    if (!clip || ready || busy || board) return;
+    if (!clip || ready || busy || board || still?.key === frameKey) return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
         const { poster } = await import('../../lib/production/reel-render');
-        const src = await poster(clip, style, index);
-        if (active) show({ clip, style, index, src });
+        const paint = await poster(clip);
+        if (active) show({key:frameKey,paint});
       } catch (e) {
-        if (active) show({ clip, style, index, issue: explain(e) });
+        if (active) show({key:frameKey, issue:explain(e)});
       }
     }, 140);
     return () => { active = false; clearTimeout(timer); };
-  }, [clip, style, index, busy, ready, board]);
+  }, [clip, frameKey, still, busy, ready, board]);
 
   function invalidate() {
     setReady(''); review(false); fail('');

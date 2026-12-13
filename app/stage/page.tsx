@@ -11,7 +11,7 @@ import { isUuid } from '../../lib/stage/validation';
 import { createProject, importProjectTemplate, signOut } from './actions';
 import { ProjectForm, ProjectTemplateForm, SignOutForm } from './forms';
 import { StageUnavailable } from './status';
-import { ProjectNavigation, ProjectOverview } from './project-overview';
+import { ProjectNavigation, ProjectOverview, MonthCalendar } from './project-overview';
 import { ProjectWorkspace } from './project-workspace';
 import { ProjectStrategyPanel } from './project-strategy';
 import { IdeaInbox } from './idea-inbox';
@@ -115,7 +115,9 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} linked={linked?.data} adaptation={adaptation} />}
         {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} timeZone={workspace.project.editorial_timezone} />
               <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}
-        {(section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
+        {section === 'calendar' && tab === 'month' ?
+          <MonthCalendar repo={repo} scope={scope} workspace={workspace} /> :
+          (section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
           <ProjectOverview repo={repo} scope={scope} view={section} />}
       </>}
     </main>

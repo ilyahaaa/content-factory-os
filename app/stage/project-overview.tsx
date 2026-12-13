@@ -1,4 +1,7 @@
 import Link from 'next/link';
+import { enabledFormats } from '../../lib/stage/month';
+import { MonthPlanner } from './month-planner';
+import { saveMonth } from './actions';
 import type { Scope } from '../../lib/stage/database';
 import { stagePath, type ProjectView } from '../../lib/stage/paths';
 import type { stageRepository } from '../../lib/stage/repository';
@@ -46,7 +49,10 @@ export async function ProjectOverview({ repo, scope, view }: {
       </li>)}</ol> : <p>No jobs in this project.</p>}
     </section>;
   }
-  if (view === 'calendar') return <ProjectCalendar repo={repo} scope={scope} />;
+  if (view === 'calendar') return <div className="editorial-desk">
+    <Link className="button primary" prefetch={false} href={stagePath(scope.tenant,scope.project,undefined,'calendar')+'&tab=month'}>План на месяц</Link>
+    <ProjectCalendar repo={repo} scope={scope} />
+  </div>;
   return <section className="panel detail-panel">
     <h2>Project diagnostics</h2>
     <dl><dt>Editor database session</dt><dd>Connected</dd>
@@ -60,6 +66,34 @@ export async function ProjectCalendar({ repo, scope, weeks = 1 }: {
 }) {
   const calendar = await repo.calendar(scope, weeks).catch(() => null);
   if (!calendar) return <DataUnavailable />;
+  return <CalendarEntries calendar={calendar} scope={scope} weeks={weeks} />;
+}
+
+export async function MonthCalendar({repo, scope, workspace}: {
+  repo: Repository; scope: Scope; workspace: Awaited<ReturnType<Repository['workspace']>>;
+}) {
+  const calendar = await repo.calendar(scope,4,true).catch(() => null);
+  if (!calendar) return <DataUnavailable />;
+  const {from,items,planned} = calendar;
+  const {brand,role} = workspace;
+  const {topic,pillars,language,platforms} = brand.editorial_profile;
+  const formats = enabledFormats(platforms);
+  const evidence = role !== 'reviewer' ? await repo.monthlySignals(scope,from,formats).catch(() => null) : null;
+  const occupied = [...items.map(p => p.scheduled_on),...planned.map(p => p.planned_on)].filter((d): d is string => !!d);
+  return <div className="editorial-desk">
+    <div className="today-heading"><h2>План на месяц</h2>
+      <Link prefetch={false} href={stagePath(scope.tenant,scope.project,undefined,'calendar')}>На неделю</Link></div>
+    {role !== 'reviewer' && <MonthPlanner key={[scope.tenant,scope.project,brand.strategy_revision,from].join('/')}
+      today={from} language={language} formats={formats} occupied={occupied} evidence={evidence}
+      seeds={[...new Set([topic,...pillars.split(/\r?\n/)].map(v=>v.trim()).filter(Boolean))].slice(0,4)}
+      save={saveMonth.bind(null,scope,brand.strategy_revision,from)} />}
+    <div id="month-drafts"><CalendarEntries calendar={calendar} scope={scope} weeks={4} /></div>
+  </div>;
+}
+
+function CalendarEntries({calendar, scope, weeks}: {
+  calendar: Awaited<ReturnType<Repository['calendar']>>; scope: Scope; weeks: 1 | 4;
+}) {
   const { timeZone, from, items, planned } = calendar;
   return <section className="panel detail-panel stage-project" aria-labelledby="stage-calendar">
     <h2 id="stage-calendar">{weeks === 1 ? 'Календарь на неделю' : 'Календарь на четыре недели'}</h2>

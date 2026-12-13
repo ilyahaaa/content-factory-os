@@ -132,6 +132,8 @@ export type Database = {
           p_content?: StrategyContent; p_note?: string }; Returns: number;
       };
       cfos_create_project: { Args: ProjectArgs; Returns: string };
+      cfos_plan_drafts: { Args: { p_tenant: string; p_project: string; p_revision: number; p_start: string;
+        p_items: import('./month').PlanItem[] }; Returns: string[] };
       cfos_apply_publication: { Args: PublicationArgs; Returns: string };
       cfos_telegram_request_link: {
         Args: { p_tenant: string; p_project: string; p_bot: number; p_user: string; p_chat: string }; Returns: string;

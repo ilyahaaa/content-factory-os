@@ -2,6 +2,8 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DailyMetrics } from './metrics';
 import type { ProjectTemplate } from './project-template';
+import { enabledFormats, evidenceForMonth, offsetDate, validateMonth } from './month';
+import { editorialDay } from './editorial';
 import { editorialWeek } from './calendar';
 import type { Database, ProjectArgs, PublicationArgs, Scope, StrategyArgs } from './database';
 import { canRun, type PublicationOperation } from './validation';
@@ -84,12 +86,43 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       return result(await client.from('content_jobs').select('id, format, status, attempt, failure, publication_id')
         .eq('tenant_id', scope.tenant).eq('project_id', scope.project).order('created_at', { ascending: false }).limit(25));
     },
-    async calendar(scope: Scope, weeks: 1 | 4 = 1) {
+    async monthlySignals(scope: Scope, day: string, formats: ReturnType<typeof enabledFormats>) {
+      const {role} = await membership(scope.tenant);
+      if (!canRun(role, 'create')) throw new RepositoryError('forbidden');
+      const [published, measurements] = await Promise.all([
+        client.from('publications').select('id,format,scheduled_on,status,deleted_at')
+          .eq('tenant_id',scope.tenant).eq('project_id',scope.project).eq('status','published').is('deleted_at',null)
+          .gte('scheduled_on',offsetDate(day,-29)).lt('scheduled_on',day).limit(1000),
+        client.from('publication_metrics').select('publication_id,measured_on,views,shares,saves')
+          .eq('tenant_id',scope.tenant).eq('project_id',scope.project)
+          .gte('measured_on',offsetDate(day,-28)).lt('measured_on',day).limit(1000),
+      ]);
+      const posts = result(published);
+      const metrics = result(measurements);
+      // Incomplete windows should never silently change a recommendation.
+      if (posts.length >= 1000 || metrics.length >= 1000) return null;
+      return evidenceForMonth(day, formats, posts, metrics);
+    },
+    async planDrafts(scope: Scope, revision: number, start: string, rows: unknown) {
+      const {role} = await membership(scope.tenant);
+      if (!canRun(role, 'create')) throw new RepositoryError('forbidden');
+      const settings = await project(scope);
+      const brand = result(await client.from('brand_configurations').select('strategy_revision,editorial_profile')
+        .eq('tenant_id',scope.tenant).eq('project_id',scope.project).maybeSingle());
+      if (revision !== brand.strategy_revision || start !== editorialDay(settings.editorial_timezone)) {
+        throw new RepositoryError('conflict');
+      }
+      const items = validateMonth(rows, start, enabledFormats(brand.editorial_profile.platforms));
+      return result(await client.rpc('cfos_plan_drafts', { p_tenant: scope.tenant, p_project: scope.project,
+        p_revision: revision, p_start: start, p_items: items }));
+    },
+    async calendar(scope: Scope, weeks: 1 | 4 = 1, rolling = false) {
       await membership(scope.tenant);
       const selection = result(await client.from('projects').select('editorial_timezone')
         .eq('tenant_id', scope.tenant).eq('id', scope.project).maybeSingle());
       const timeZone = selection.editorial_timezone;
-      const { from, until } = editorialWeek(timeZone, new Date(), weeks);
+      const from = rolling ? editorialDay(timeZone) : editorialWeek(timeZone, new Date(), weeks).from;
+      const until = offsetDate(from, weeks * 7);
       const items = result(await client.from('publications').select('id, title, status, scheduled_on')
         .eq('tenant_id', scope.tenant).eq('project_id', scope.project).is('deleted_at', null)
         .in('status', ['scheduled', 'published']).gte('scheduled_on', from).lt('scheduled_on', until)

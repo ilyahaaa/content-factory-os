@@ -36,6 +36,11 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
   pending.set(id, { resolve, reject });
   socket.send(JSON.stringify({ id, method, params }));
 });
+const evaluate = async expression => {
+  const { result, exceptionDetails } = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
+  assert.ok(!exceptionDetails, exceptionDetails?.text);
+  return result.value;
+};
 try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -79,6 +84,7 @@ try {
   assert.deepEqual(exported.result.value, [200, 'Сегодня свернул с проспекта во двор.\n\nА вы часто меняете дорогу домой?', 404, 390]);
   const release = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await writeFile(output + '/release-mobile.png', Buffer.from(release.data, 'base64'));
+  await captureMonth(new URL(projectUrl));
   if (process.argv[5]) await captureReel(projectUrl, process.argv[5]);
 } finally {
   socket.close();
@@ -95,11 +101,6 @@ async function captureReel(projectUrl, scratch) {
       ...(!i ? ['-f','lavfi','-i','sine=frequency=450:sample_rate=48000','-c:a','aac'] : []),
       '-t','1.25','-threads','1','-c:v','libx264',file);
   }
-  const evaluate = async expression => {
-    const { result, exceptionDetails } = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
-    assert.ok(!exceptionDetails, exceptionDetails?.text);
-    return result.value;
-  };
   projectUrl.searchParams.set('publication','40000000-0000-0000-0000-000000000003');
   await send('Page.navigate', {url:projectUrl.href});
   await waitFor('reel draft', () => evaluate('document.readyState === "complete" && !!document.querySelector(".reel")'));
@@ -153,4 +154,36 @@ async function captureReel(projectUrl, scratch) {
     return value;
   };
   assert.ok(peak(.25)<50 && peak(1.5)>400,'Sound must follow the reordered clip');
+}
+
+async function captureMonth(url) {
+  url.searchParams.set('view','calendar');
+  url.searchParams.set('tab','month');
+  await send('Page.navigate',{url:url.href});
+  await waitFor('the editable monthly plan', () => evaluate(`
+    document.querySelector('.month-plan > button.primary')?.click();
+    document.querySelectorAll('.month-row').length === 8
+  `));
+  assert.equal(await evaluate(`document.querySelector('.month-evidence summary').innerText.includes('Карусель')`),true);
+  const selected = await evaluate(`
+    document.querySelector('.month-plan').scrollIntoView();
+    [...document.querySelectorAll('.month-row')].slice(0,2).map(row => {
+      row.querySelector('input[type=checkbox]').click();
+      return row.querySelector('h4').innerText;
+    })
+  `);
+  await waitFor('two selected drafts', () => evaluate(`
+    JSON.parse(document.querySelector('.month-plan [name=selection]').value).length === 2
+  `));
+  const shot = await send('Page.captureScreenshot',{format:'png', captureBeyondViewport:false});
+  await writeFile(output + '/month-mobile.png',Buffer.from(shot.data,'base64'));
+  await evaluate(`document.querySelector('.month-plan form .primary').click()`);
+  await waitFor('calendar updates without reloading', () => evaluate(`
+    document.querySelectorAll('#month-drafts a').length === 3 && document.querySelectorAll('.month-row').length === 6
+  `));
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#month-drafts a')].slice(0,2).map(a=>a.innerText)`),selected);
+  assert.equal(await evaluate('document.documentElement.scrollWidth'),390);
+  await evaluate(`document.querySelector('#month-drafts a').click()`);
+  await waitFor('the planned draft', () => evaluate(`!!document.querySelector('.draft-composer [name=body]')`));
+  assert.match(await evaluate(`document.querySelector('.draft-composer [name=body]').value`),/Everyday costs/);
 }

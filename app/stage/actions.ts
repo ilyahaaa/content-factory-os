@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { manualImportState, manualProvider } from '../../lib/production/manual';
 import type { Scope } from '../../lib/stage/database';
@@ -156,6 +157,27 @@ export async function updateProjectStrategy(scope: Scope, revision: number, _sta
   try { await repo.updateStrategy(args); }
   catch (error) { return actionError(error); }
   redirect(stagePath(scope.tenant, scope.project, undefined, 'strategy'));
+}
+
+export async function saveMonth(scope: Scope, revision: number, start: string, _: FormState, form: FormData): Promise<FormState> {
+  const raw = form.get('selection');
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || typeof raw !== 'string' || raw.length > 30000) {
+    return {error:'Проверьте выбранные материалы.'};
+  }
+  const repo = await authorizedRepository();
+  if (!repo) return {error:'Сессия недоступна. Войдите ещё раз.'};
+  try {
+    await repo.planDrafts(scope, revision, start, JSON.parse(raw));
+  } catch (error) {
+    if (error instanceof RepositoryError) {
+      if (error.code === 'conflict') return {error:'Настройки или календарь изменились. Проверьте даты и обновите план.'};
+      if (error.code === 'forbidden') return {error:'Нет прав на создание черновиков в проекте.'};
+      if (error.code === 'unavailable') return {error:'Сохранение плана недоступно. Проверьте календарь перед повтором. Для функции нужна миграция планировщика.'};
+    }
+    return {error:'Проверьте даты, заголовки, первые фразы и доступные площадки.'};
+  }
+  revalidatePath('/stage');
+  return {message:'Выбранные черновики добавлены в календарь.'};
 }
 
 export async function setEditorialIntent(scope: Scope, publication: string, revision: number,

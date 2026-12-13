@@ -126,3 +126,30 @@
 .reel-files input[type=file] { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .reel-body .reel-license, .reel-body .reel-license summary { font-size: .8rem; color: var(--muted); }
 .reel-license a { text-decoration: underline; }
+.month-plan { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.month-plan .field, .month-plan textarea { width:100%; min-width:0; }
+.month-plan :is(input,textarea,select) { max-width:100%; }
+.month-plan .field { display:grid; gap:6px; min-width:0; }
+.month-plan .field:last-child { margin:0; }
+.month-plan .month-topic, .month-plan .month-row { border-top:1px solid var(--line); padding-top:14px; }
+.month-plan .month-choice { display:flex; gap:10px; align-items:center; min-height:44px; cursor:pointer; color:var(--violet); font-weight:600; }
+.month-choice input[type=checkbox] { accent-color:var(--violet); width:21px; height:21px; flex-shrink:0; }
+.month-plan .month-row h4 { font: 400 1.35rem/1.2 Georgia, serif; margin:5px 0; }
+.month-plan .month-row:has(input:checked) { background:#f1f6f1; }
+.month-plan .month-row { padding:6px 10px; margin:6px -10px; border-radius:9px; }
+.month-plan .month-week strong { display:block; margin-bottom:8px; }
+.month-plan .month-evidence { border-radius:12px; padding:0 14px; background:var(--leaf); }
+.month-evidence[open] { padding-bottom:16px; }
+.month-plan form .button { width:100%; margin:10px 0; }
+.month-plan .month-week { min-width:0; }
+.month-plan .month-week .field { grid-template-columns:minmax(0,1fr); }
+.month-plan fieldset { border:0; padding:0; margin:0; min-width:0; }
+
+.month-plan h3, #month-drafts h3 { font-size:1.08rem; font-weight:650; }
+#month-drafts h3 { margin:16px 0 4px; }
+.month-plan .month-picked {
+  position:sticky; bottom:env(safe-area-inset-bottom,0px); background:white; z-index:1; border-top:1px solid var(--line);
+}
+.month-plan .month-picked:has([role=alert]) { position:static; }
+.month-plan .month-row :is(input,select,summary) { scroll-margin-block:80px; }
+.month-plan a { text-decoration:underline; color:var(--violet); }

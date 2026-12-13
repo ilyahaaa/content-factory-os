@@ -39,6 +39,18 @@ const rows = {
     { id: '3', format: 'reels', status: 'failed', attempt: 3, failure: 'lease_expired', publication_id: null },
   ],
 };
+const dayBefore = n => {
+  const date = new Date(rows.publications[1].scheduled_on + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate()-n);
+  return date.toISOString().slice(0,10);
+};
+rows.publication_metrics = [];
+for (let i=0; i<4; i++) {
+  const id = '40000000-0000-0000-0000-00000000000'+(i+4);
+  rows.publications.push({...rows.publications[0],id,title:'Studio study '+(i+1),format:i<2?'Carousel':'Reels storyboard',
+    status:'published',scheduled_on:dayBefore(3+i)});
+  rows.publication_metrics.push({publication_id:id,measured_on:dayBefore(i+2),shares:i<2?9:2,saves:i<2?null:1,views:300});
+}
 createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   if (url.pathname === '/fixture-login') {
@@ -46,6 +58,20 @@ createServer(async (request, response) => {
     return response.end();
   }
   const table = url.pathname.split('/').at(-1);
+  if (table === 'cfos_plan_drafts' && request.method === 'POST') {
+    let body='';
+    for await (const chunk of request) body+=chunk;
+    const args=JSON.parse(body);
+    response.writeHead(200,{'content-type':'application/json'});
+    if (args.p_tenant!==tenant || args.p_project!==project || args.p_revision!==1) return response.end('null');
+    const ids=args.p_items.map(item=>{
+      const id=crypto.randomUUID();
+      rows.publications.push({...rows.publications[0],id,title:item.title,format:item.format,body:item.hook,
+        status:'draft',revision:3,planned_on:item.day});
+      return id;
+    });
+    return response.end(JSON.stringify(ids));
+  }
   if (table === 'cfos_strategy_launch_export' && request.method === 'POST') {
     let payload = '';
     for await (const chunk of request) payload += chunk;
@@ -59,6 +85,14 @@ createServer(async (request, response) => {
   let row = url.pathname === '/auth/v1/user' ? user : Object.hasOwn(rows, table) ? rows[table] : null;
   if (table === 'publications' && url.searchParams.has('id')) {
     row = row.filter(item => 'eq.' + item.id === url.searchParams.get('id'));
+  }
+  if (table === 'publications') {
+    for(const column of ['scheduled_on','planned_on']) {
+      for (const term of url.searchParams.getAll(column)) {
+        row=row.filter(p=>p[column] && (term.startsWith('gte.')?p[column]>=term.slice(4):p[column]<term.slice(3)));
+      }
+    }
+    if(url.searchParams.get('status')==='eq.published') row=row.filter(p=>p.status==='published');
   }
   response.writeHead(row ? 200 : 404, { 'content-type': 'application/json' });
   response.end(JSON.stringify(row ?? { message: 'Fixture route unavailable' }));

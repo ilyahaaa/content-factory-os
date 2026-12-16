@@ -12,7 +12,7 @@ export default async function LoginPage() {
   return <main className="main stage-main">
     <section className="panel detail-panel stage-login">
       <h1>Вход в Content Factory OS</h1>
-      <p>Войдите с учётной записью, которую выдал администратор вашей организации.</p>
+      <p>Введите почту и пароль от редакции Astra.</p>
       <SignInForm action={signIn} />
     </section>
   </main>;

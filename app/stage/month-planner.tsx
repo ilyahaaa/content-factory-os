@@ -30,6 +30,7 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
   const [changed,mark] = useState(false);
   const [state,submit,pending] = useActionState(async (_: FormState, form: FormData) => {
     const result = await save({},form);
+    if (result.error && result.singleOnly) pick([]);
     if (result.message) {
       setItems(items.filter((_,i)=>!selected.includes(i)));
       setWeeks(weeks.filter((_,i)=>!selected.includes(i)));
@@ -147,8 +148,9 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
         </>}
       </details></fieldset>
       {error && <p className="notice" role="alert">{error}</p>}
-      <button className="button secondary" disabled={pending} onClick={()=>pick(selected.length===items.length?[]:items.map((_,i)=>i))}>
-        {selected.length===items.length?'Снять все отметки':'Выбрать все'}</button>
+      {state.singleOnly ? <p className="stage-hint">Добавляйте черновики по одному. Остальные останутся до выхода со страницы.</p> :
+        <button className="button secondary" disabled={pending} onClick={()=>pick(selected.length===items.length?[]:items.map((_,i)=>i))}>
+          {selected.length===items.length?'Снять все отметки':'Выбрать все'}</button>}
       {[0,1,2,3].map(week=>{
         const start=offsetDate(today,7*week);
         const entries=items.map((row,i)=>({row,i})).filter(({i})=>weeks[i]===week);
@@ -156,7 +158,7 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
           <strong>Неделя {week+1} · {shortDay(start)}</strong>
           {entries.map(({row,i})=><article key={i} className="month-row">
             <label className="month-choice"><input type="checkbox" disabled={pending} checked={selected.includes(i)}
-              aria-label={'В план · '+row.title} onChange={e=>pick(e.target.checked?[...selected,i]:selected.filter(n=>n!==i))}/>
+              aria-label={'В план · '+row.title} onChange={e=>pick(e.target.checked ? (state.singleOnly ? [i] : [...selected,i]) : selected.filter(n=>n!==i))}/>
               <span>{row.day ? shortDay(row.day) : "Выберите день"} · {formatNames[row.format]}</span></label>
             <h4>{row.title}</h4><p>{row.hook}</p>
             <fieldset disabled={pending}><details className="audit"><summary>Изменить</summary>
@@ -172,9 +174,10 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
       })}
       <form action={submit} className={choice.length ? "month-picked" : undefined}>
         <input type="hidden" name="selection" value={JSON.stringify(choice)} />
-        {state.error && <p role="alert" className="stage-error">{state.error}</p>}
+        {state.error && !(state.singleOnly && choice.length===1) && <p role="alert" className="stage-error">{state.error}</p>}
+        {state.recover && <a className="button secondary" href={state.recover}>Проверить черновик</a>}
         {(!available || validation) && <p role="alert">{!available?'Дата уже занята. Выберите свободный день.':validation}</p>}
-        <button className="button primary" disabled={pending || !choice.length || !!validation || !available}>
+        <button className="button primary" disabled={pending || !!state.recover || (state.singleOnly && choice.length!==1) || !choice.length || !!validation || !available}>
           {pending?'Сохраняем…':'Добавить в календарь · '+choice.length}</button>
       </form>
       <p className="stage-hint">Сохраняются черновики. Для выпуска нужны согласование и назначение даты.</p>

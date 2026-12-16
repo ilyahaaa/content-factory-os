@@ -14,8 +14,8 @@ import { CopyText } from './copy-text';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
 import CopyPreview from '../copy-preview';
 import type { Status } from '../workflow';
-import { applyPublication, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication } from './actions';
-import { CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, WorkflowForm } from './forms';
+import { applyPublication, startReel, importManualDraft, importPublicationMetrics, setEditorialIntent, simulatePublication } from './actions';
+import { QuickReelForm, CreatePublicationForm, DeletePublicationForm, EditorialIntentForm, EditPublicationForm, ManualDraftForm, MetricsImportForm, MockPublicationForm, WorkflowForm } from './forms';
 
 const nextAction: Record<Status, string> = {
   draft: 'Продолжить черновик', idea: 'Развить идею', in_review: 'Проверить версию',
@@ -24,7 +24,9 @@ const nextAction: Record<Status, string> = {
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
-export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
+export function ProjectWorkspace({ scope, workspace, linked, adaptation, startInStudio, canExport }: {
+  canExport: boolean;
+  startInStudio?: boolean;
   scope: Scope; workspace: Workspace; adaptation?: ReturnType<typeof adaptationSource> | null;
   linked?: Database['public']['Tables']['storytelling_publications']['Row'] | null;
 }) {
@@ -39,7 +41,8 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
   const today = editorialDay(workspace.project.editorial_timezone);
   const focus = nextMaterial(items, role, today);
   const focusDay = focus?.scheduled_on ?? focus?.planned_on;
-  const release = selected?.status === 'scheduled' && role !== 'reviewer' ? '/stage/export?' + new URLSearchParams({
+  const scheduled = selected?.status === 'scheduled' && role !== 'reviewer';
+  const release = scheduled && canExport ? '/stage/export?' + new URLSearchParams({
     tenant, project, publication: selected.id, revision: String(selected.revision), release: '1',
   }) : null;
 
@@ -55,16 +58,27 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
         <h3>{focus.title}</h3>
         <strong>{nextAction[focus.status]} <ArrowRight size={18} aria-hidden /></strong>
       </Link>}
-      {canRun(role, 'create') && <details className="new-draft" open={!items.length}>
-        <summary><Plus size={18} aria-hidden />Новый материал</summary>
-        <CreatePublicationForm action={action} />
-      </details>}
+      {canRun(role, 'create') && <>
+        <QuickReelForm action={startReel.bind(null,scope)} language={brand.editorial_profile.language} />
+        <details className="new-draft">
+          <summary><Plus size={18} aria-hidden />Новый материал</summary>
+          <CreatePublicationForm action={action} />
+        </details>
+      </>}
       {suggestions.length > 0 && <details className="audit">
         <summary>Идеи по редакционным рубрикам</summary>
         <ul>{suggestions.map(idea => <li key={idea.title}>{idea.format} · {idea.title}</li>)}</ul>
       </details>}
     </>}
     {selected && <section className="panel editor stage-editor" aria-label="Редактор материала">
+      {scheduled && !canExport && <p className="notice" role="status">Чистовой экспорт пока недоступен. Проверьте согласования, неделю и аккаунты в <Link
+        href={stagePath(tenant,project,undefined,'strategy')} prefetch={false}>стратегическом центре</Link>.
+        {selected.format==='Reels storyboard' && !linked && ' Можно скачать пробный ролик.'}</p>}
+      {selected.format === 'Reels storyboard' && selected.body.trim() && !linked && role !== 'reviewer' &&
+        ['draft', 'in_review', 'approved', 'scheduled'].includes(selected.status) &&
+        <ReelStudio key={selected.id} startOpen={startInStudio} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
+          edit={editable && selected.status==='draft' ? {id:selected.id,title:selected.title,action} : undefined}
+          release={release ? release + '&as=txt' : null} />}
       <div key={`${selected.id}/${selected.revision}`}>
         <p className="stage-hint">{formatNames[selected.format]} · {stageStatusLabels[selected.status]} · Версия {selected.revision}
           {selected.scheduled_on && <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></>}</p>
@@ -79,7 +93,7 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
           {selected.format === 'Carousel' && <p><Link className="button secondary" prefetch={false}
             href={stagePath(tenant,project,selected.id,'visual')}>Мультимедийная карусель</Link></p>}
           {selected.status === 'draft' && !selected.body.trim() ? <p className="stage-hint">Для согласования сначала сохраните текст.</p> :
-            <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected)} />}
+            <WorkflowForm action={action} item={selected} operations={allowedActions(role, selected).filter(op=>op!=='publish'||canExport)} />}
           {editable && <details className="audit"><summary>Дата в плане{selected.planned_on && ' · ' + selected.planned_on}</summary>
             <EditorialIntentForm action={setEditorialIntent.bind(null, scope, selected.id, selected.revision)} day={selected.planned_on} />
           </details>}
@@ -109,8 +123,8 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
               publication: selected.id, revision: String(selected.revision) })} download>Скачать согласованный текст (JSON)</a>
             {release && <>
               <a className="button secondary" href={release} download>Выгрузить для ручной публикации</a>
-              <MockPublicationForm action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />
             </>}
+            {scheduled && <MockPublicationForm action={simulatePublication.bind(null, scope, selected.id, selected.revision)} />}
           </details>}
           {selected.status === 'published' && <section className="performance">
             <h2>Разбор публикации</h2>
@@ -135,11 +149,6 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation }: {
           {editable && <DeletePublicationForm action={action} item={selected} />}
         </div>
       </div>
-      {selected.format === 'Reels storyboard' && selected.body.trim() && !linked && role !== 'reviewer' &&
-        ['draft', 'in_review', 'approved', 'scheduled'].includes(selected.status) &&
-        <ReelStudio key={selected.id} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
-          edit={editable && selected.status==='draft' ? {id:selected.id,title:selected.title,action} : undefined}
-          release={release ? release + '&as=txt' : null} />}
     </section>}
     {!selected && <section className="panel studio-list" aria-labelledby="stage-publications">
       <div className="panel-header"><h2 id="stage-publications">Материалы</h2><small>{items.length}</small></div>

@@ -3,13 +3,14 @@
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, Minus, Play,
   Plus, Square, Trash2, VolumeX } from 'lucide-react';
-import { checkSources, fps, maxFrames, maxShot, maxShots, reelCaptions, replaceCaption, sceneRanges, timeline,
+import { checkSources, fps, maxFrames, maxShot, maxShots, reelCaptions, replaceCaption, sceneRanges, shootingList, timeline,
   verifyReelRelease, type CaptionPosition, type Shot } from '../../lib/production/reel';
 import type { Clip, FrameStyle } from '../../lib/production/reel-render';
 
 import type { FormState } from './forms';
 
 type Props = {
+  startOpen?: boolean;
   edit?: { id: string; title: string; action: (state: FormState, form: FormData) => Promise<FormState> };
   revision: number; body: string; language: 'en' | 'ru'; release: string | null };
 const seconds = (f: number) => (f / fps).toFixed(2).replace('.', ',');
@@ -20,9 +21,10 @@ const explain = (err: unknown) => err instanceof Error && /^[А-ЯЁ]/u.test(err
 // Every new revision discards the old render, confirmations and any in-flight work.
 export function ReelStudio(props: Props) {
   const cut = useCut();
-  return <details className="audit reel">
+  const [initiallyOpen] = useState(!!props.startOpen);
+  return <details className="audit reel" open={initiallyOpen}>
     <summary><Clapperboard size={18} aria-hidden /> Смонтировать Reels</summary>
-    <Cut key={props.revision} {...props} {...cut} />
+    <Cut key={props.revision + (props.release ? '-release' : '-draft')} {...props} {...cut} />
   </details>;
 }
 
@@ -266,8 +268,15 @@ function Cut({ body, revision, language, release, edit, clips, setClips, index, 
   return <div className="reel-body">
     {(!clip || ready) && <p className="stage-hint">9:16 · 1080 × 1920 · до 30 с · {release ? 'Версия ' + revision : 'Проба с пометкой черновика'}</p>}
     {!clips.length && <>
-      <p>Выберите от 2 до 10 видео. Каждый абзац сценария станет титром одной сцены. Для титра отдельно от указаний добавьте строку «Титр: …».</p>
-      <p className="stage-hint">MP4 или MOV до 48 МБ каждый. Сборка идёт в браузере. Исходники остаются на устройстве. После закрытия страницы видео нужно выбрать заново.</p>
+      <div className="shot-plan">
+        <h3>Что снять</h3>
+        <ol>{shootingList(body).map(({caption,direction},i)=><li key={i}>
+          <span>{i+1}</span><div><strong>{caption}</strong>{direction && <p>{direction}</p>}</div>
+        </li>)}</ol>
+      </div>
+      {/^\[Unverified (?:claim|reference)\]/mu.test(body) &&
+        <p className="notice">Проверьте факты и ссылки в сценарии. Служебные заметки не входят в титры.</p>}
+      <p className="stage-hint">По одному видео на сцену. От 2 до 10 файлов MP4 или MOV, до 48 МБ каждый. После перезагрузки их нужно выбрать заново. Исходники остаются на устройстве.</p>
     </>}
     {clip && !ready && <div className="shot-workspace" ref={heading} data-writing={writing}>
       {board ? <>
@@ -393,7 +402,7 @@ function Cut({ body, revision, language, release, edit, clips, setClips, index, 
         {progress === null && <button className="button primary" type="button" onClick={render}
           disabled={!checked || clips.length < 2 || frames > maxFrames || mismatch || !!current?.issue}>
           {release ? 'Собрать MP4' : 'Собрать пробный MP4'}</button>}
-        {!release && <p className="stage-hint">Чистая версия доступна после согласования текста и выбора даты в календаре.</p>}
+        {!release && <p className="stage-hint">Для чистового MP4 нужны согласованный текст, дата и готовность проекта к выпуску.</p>}
       </>}
     </fieldset>}
     {busy && <div role="status">{progress === null ? 'Проверяем…' : <>Собираем ролик · {progress}%<progress max={100} value={progress} /></>}

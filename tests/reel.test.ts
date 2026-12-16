@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionLines, checkSources, cropRect, fps, reelCaptions, replaceCaption, sceneRanges, shotDefaults, timeline, verifyReelRelease } from '../lib/production/reel.ts';
+import { quickReel, shootingList, captionLines, checkSources, cropRect, fps, reelCaptions, replaceCaption, sceneRanges, shotDefaults, timeline, verifyReelRelease } from '../lib/production/reel.ts';
 
 const sample = shotDefaults(6, 1920, 1080);
 test('Reels use integer frame offsets across cuts and never reach outside each video', () => {
@@ -84,4 +84,19 @@ test('Editing one caption keeps shot notes, manual provenance, separators and ot
   assert.equal(replaceCaption(original,0,marker.trim(),'en'),null);
   assert.equal(replaceCaption(original,10,'Other','en'),null);
   assert.equal(replaceCaption(original,0,'  ','en'),null);
+});
+
+test('mobile quick start keeps one caption per line and rejects unusable drafts', () => {
+  assert.deepEqual(quickReel(' Мой ролик ', ' Раз \r\n\r\nДва '), {title:'Мой ролик',body:'Раз\n\nДва'});
+  for (const lines of ['Раз','Титр: One\nTwo','one\x00\ntwo', 'a'.repeat(43)+'\nx', 'x\n'.repeat(11)]) {
+    assert.throws(()=>quickReel('Title',lines));
+  }
+  assert.throws(()=>quickReel('  ', 'a\nb'));
+});
+
+test('manual source warnings survive edits and never count as scenes or on-screen text', () => {
+  const script='Manual import · Verify sources before approval.\n\nКофе\nТитр: Утро\n\n[Unverified claim] проверить\n\nДомой\n\n[Unverified reference] https://example.test';
+  assert.deepEqual(shootingList(script), [{caption:'Утро',direction:'Кофе'},{caption:'Домой',direction:''}]);
+  assert.equal(replaceCaption(script,1,'Вечер','ru'),script.replace('Домой','Вечер'));
+  assert.deepEqual(reelCaptions(script),['Утро','Домой']);
 });

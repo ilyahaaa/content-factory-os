@@ -1,13 +1,16 @@
 'use client';
 
 import { useActionState, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { Clapperboard } from 'lucide-react';
+import { experimentReel } from '../../lib/stage/project-template';
 import { useFormStatus } from 'react-dom';
 import type { ProjectStrategy, ServerPublication } from '../../lib/stage/database';
 import { CopyText } from './copy-text';
 import { type adaptationSource, draftSections, enrichPrompt, formatNames } from '../../lib/stage/editorial';
 import { formats, type Action } from '../workflow';
 
-export type FormState = { error?: string; message?: string; values?: Record<string, string> };
+export type FormState = { error?: string; recover?: string; singleOnly?: boolean; message?: string; values?: Record<string, string> };
 type ActionHandler = (state: FormState, form: FormData) => Promise<FormState>;
 
 export function StageForm({ action, children }: { action: ActionHandler; children: (values: Record<string, string>) => ReactNode }) {
@@ -15,7 +18,10 @@ export function StageForm({ action, children }: { action: ActionHandler; childre
   return <form action={submit} className="stage-form">
     {state.error && <p className="stage-error" role="alert">{state.error}</p>}
     {state.message && <p className="notice" role="status">{state.message}</p>}
-    {children(state.values ?? {})}
+    {state.recover ? <>
+      {state.values?.body && <label className="field">Текст для восстановления<textarea readOnly rows={5} value={state.values.body} /></label>}
+      <Link href={state.recover} className="button secondary" prefetch={false}>Продолжить в проекте</Link>
+    </> : children(state.values ?? {})}
   </form>;
 }
 
@@ -232,13 +238,47 @@ export function EditorialIntentForm({ action, day }: { action: ActionHandler; da
   </>}</StageForm>;
 }
 
+export function ExperimentForm({action}: {action: ActionHandler}) {
+  return <section className="launch-project">
+    <span>Быстрый старт · Русский</span>
+    <h2>Первый ролик</h2>
+    <p>Отдельный проект со сценарием из пяти кадров. Измените титры и соберите видео на телефоне.</p>
+    <details><summary>{experimentReel.title}</summary>
+      <p className="launch-example">{experimentReel.body}</p>
+    </details>
+    <StageForm action={action}>{values=><>
+      <label className="field">Название проекта<input name="name" placeholder="Например, Мой эксперимент" required maxLength={100}
+        defaultValue={values.name}/></label>
+      <Submit>Создать проект и открыть монтаж</Submit>
+    </>}</StageForm>
+    <small>Пример можно отредактировать. Публикация вручную.</small>
+  </section>;
+}
+
+export function QuickReelForm({action, language}: {action: ActionHandler; language:'en'|'ru'}) {
+  const [lines,setLines] = useState('');
+  const count = lines.split('\n').filter(line=>line.trim()).length;
+  return <details className="new-draft quick-reel">
+    <summary><Clapperboard size={18} aria-hidden />Новый Reels</summary>
+    <StageForm action={action}>{values=><>
+      <label className="field">Название ролика<input name="title" required maxLength={160} defaultValue={values.title} /></label>
+      <label className="field">Титры · по одной сцене на строку
+        <textarea name="captions" value={lines} rows={5} maxLength={20000} required onChange={event=>setLines(event.target.value)}
+          placeholder={language==='ru'?'Зашёл за кофе.\nУвидел цену.\nПолюбил чай.':'Went out for coffee.\nChecked the price.\nDiscovered tea.'}/>
+      </label>
+      <p className="stage-hint">Сцен — {count}. Нужно от 2 до 10, до 42 символов в каждой. Видео выберете на следующем шаге.</p>
+      <Submit>Сохранить и открыть монтаж</Submit>
+    </>}</StageForm>
+  </details>;
+}
+
 export function ProjectTemplateForm({ action }: { action: ActionHandler }) {
   return <details className="audit">
-    <summary>Import a project starter template</summary>
-    <p>Paste a starter JSON file. Import creates a project from its name and editorial strategy.</p>
+    <summary>Импортировать шаблон проекта</summary>
+    <p>Вставьте JSON с названием и редакционными настройками проекта.</p>
     <StageForm action={action}>{() => <>
-      <label className="field">Project template JSON<textarea name="template" rows={5} maxLength={16000} required /></label>
-      <Submit secondary>Import project template</Submit>
+      <label className="field">Шаблон в JSON<textarea name="template" rows={5} maxLength={16000} required /></label>
+      <Submit secondary>Импортировать проект</Submit>
     </>}</StageForm>
   </details>;
 }

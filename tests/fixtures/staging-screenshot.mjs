@@ -51,6 +51,9 @@ for (let i=0; i<4; i++) {
     status:'published',scheduled_on:dayBefore(3+i)});
   rows.publication_metrics.push({publication_id:id,measured_on:dayBefore(i+2),shares:i<2?9:2,saves:i<2?null:1,views:300});
 }
+const starter = '20000000-0000-0000-0000-000000000002';
+const starterPosts = [];
+let starterBrand;
 createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   if (url.pathname === '/fixture-login') {
@@ -58,10 +61,57 @@ createServer(async (request, response) => {
     return response.end();
   }
   const table = url.pathname.split('/').at(-1);
+  function reply(value,status=200) {
+    response.writeHead(status,{'content-type':'application/json'});
+    response.end(JSON.stringify(value));
+  }
+  if (request.method==='POST' && ['cfos_import_project_template','cfos_update_project_profile',
+    'cfos_apply_publication','cfos_mock_publish','cfos_set_editorial_intent'].includes(table)) {
+    let payload='';
+    for await (const chunk of request) payload+=chunk;
+    const a=JSON.parse(payload);
+    if (a.p_tenant!==tenant) return reply({code:'42501'},403);
+    if (table==='cfos_import_project_template') {
+      if (!starterBrand) {
+        rows.projects.push({...rows.projects[0],id:starter,name:a.p_template.name});
+        starterBrand={...rows.brand_configurations[0],...a.p_template.strategy};
+      }
+      return reply(starter);
+    }
+    if (a.p_project!==starter || !starterBrand) return reply({code:'42501'},403);
+    if (table==='cfos_update_project_profile') {
+      if (a.p_revision!==starterBrand.strategy_revision) return reply({code:'40001'},409);
+      starterBrand.editorial_profile=a.p_profile;
+      return reply(++starterBrand.strategy_revision);
+    }
+    if (a.p_action==='create' && a.p_initial_status==='draft') {
+      const row={...rows.publications[0],id:crypto.randomUUID(),project_id:starter,title:a.p_title,body:'',format:a.p_format};
+      starterPosts.unshift(row);
+      return reply(row.id);
+    }
+    const row=starterPosts.find(p=>p.id===a.p_publication);
+    if (!row || row.revision!==a.p_revision) return reply({code:'40001'},409);
+    if (table==='cfos_mock_publish' && row.status==='scheduled') {
+      return reply({status:'simulated',channel:'instagram',scheduledOn:row.scheduled_on});
+    }
+    if (table==='cfos_set_editorial_intent' && row.status==='draft') {
+      row.planned_on=a.p_day;
+      return reply(++row.revision);
+    }
+    if (a.p_action==='edit' && row.status==='draft') {
+      row.title=a.p_title;row.body=a.p_body;row.format=a.p_format;
+    } else if (a.p_action==='submit' && row.status==='draft' && row.body.trim()) row.status='in_review';
+    else if (a.p_action==='approve' && row.status==='in_review') row.status='approved';
+    else if (a.p_action==='schedule' && row.status==='approved') {row.status='scheduled';row.scheduled_on=a.p_date;}
+    else return reply({code:'42501'},403);
+    row.revision++;
+    return reply(row.id);
+  }
   if (table === 'cfos_plan_drafts' && request.method === 'POST') {
     let body='';
     for await (const chunk of request) body+=chunk;
     const args=JSON.parse(body);
+    if (args.p_project===starter) return reply({code:'PGRST202'},404);
     response.writeHead(200,{'content-type':'application/json'});
     if (args.p_tenant!==tenant || args.p_project!==project || args.p_revision!==1) return response.end('null');
     const ids=args.p_items.map(item=>{
@@ -76,6 +126,10 @@ createServer(async (request, response) => {
     let payload = '';
     for await (const chunk of request) payload += chunk;
     const args = JSON.parse(payload);
+    if (args.p_tenant===tenant && args.p_project===starter) {
+      const item=starterPosts.find(r=>r.id===args.p_publication && r.status==='scheduled' && r.revision===args.p_revision);
+      return reply(item ? {tenant,project:starter,publication:item.id,body:item.body} : null);
+    }
     const approved = args.p_tenant === tenant && args.p_project === project &&
       args.p_publication === scheduled && args.p_revision === 5;
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -83,6 +137,12 @@ createServer(async (request, response) => {
       body: rows.publications.find(item => item.id === scheduled).body } : null));
   }
   let row = url.pathname === '/auth/v1/user' ? user : Object.hasOwn(rows, table) ? rows[table] : null;
+  if (table==='projects' && url.searchParams.has('id')) row=row.filter(r=>'eq.'+r.id===url.searchParams.get('id'));
+  if (url.searchParams.get('project_id')==='eq.'+starter) {
+    if (table==='brand_configurations') row=[starterBrand];
+    if (table==='publications') row=starterPosts;
+    if (table==='publication_metrics') row=[];
+  }
   if (table === 'publications' && url.searchParams.has('id')) {
     row = row.filter(item => 'eq.' + item.id === url.searchParams.get('id'));
   }
@@ -93,6 +153,7 @@ createServer(async (request, response) => {
       }
     }
     if(url.searchParams.get('status')==='eq.published') row=row.filter(p=>p.status==='published');
+    if(url.searchParams.get('status')?.startsWith('in.')) row=row.filter(p=>url.searchParams.get('status').includes(p.status));
   }
   response.writeHead(row ? 200 : 404, { 'content-type': 'application/json' });
   response.end(JSON.stringify(row ?? { message: 'Fixture route unavailable' }));

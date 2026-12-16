@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation';
 import { manualImportState, manualProvider } from '../../lib/production/manual';
 import type { Scope } from '../../lib/stage/database';
 import { parseDailyMetrics } from '../../lib/stage/metrics';
-import { parseProjectTemplate } from '../../lib/stage/project-template';
+import { experimentProfile, experimentReel, experimentTemplate, parseProjectTemplate } from '../../lib/stage/project-template';
+import { quickReel } from '../../lib/production/reel';
 import { stagePath } from '../../lib/stage/paths';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
 import { requestClient, stageSession } from '../../lib/stage/session';
@@ -13,23 +14,23 @@ import { isUuid, projectInput, publicationInput, strategyInput } from '../../lib
 import { validDate } from '../workflow';
 import type { FormState } from './forms';
 
-const unavailable = { error: 'The workspace service is unavailable. Try again shortly.' };
+const unavailable = { error: 'Пока нет связи с редакцией. Попробуйте ещё раз.' };
 
 export async function signIn(_previous: FormState, form: FormData): Promise<FormState> {
   const client = await requestClient(true);
-  if (!client) return { error: 'Staging authentication is disabled or missing configuration.' };
+  if (!client) return { error: 'Вход в редакцию пока не настроен.' };
   const email = form.get('email');
   const password = form.get('password');
   if (typeof email !== 'string' || !email.trim() || email.length > 320 ||
       typeof password !== 'string' || !password || password.length > 1024) {
-    return { error: 'Enter your email and password.' };
+    return { error: 'Введите почту и пароль.' };
   }
   try {
     const { error } = await client.auth.signInWithPassword({ email: email.trim(), password });
     if (error) return error.status === 429
-      ? { error: 'Too many sign-in attempts. Wait and try again.' }
+      ? { error: 'Слишком много попыток. Подождите и войдите снова.' }
       : error.status && error.status < 500
-        ? { error: 'Sign-in failed. Check your credentials or contact your workspace administrator.' }
+        ? { error: 'Не удалось войти. Проверьте почту и пароль от редакции.' }
         : unavailable;
   } catch {
     return unavailable;
@@ -42,7 +43,7 @@ export async function signOut(): Promise<FormState> {
   if (!client) return unavailable;
   try {
     const { error } = await client.auth.signOut({ scope: 'local' });
-    if (error) return { error: 'Sign-out failed. Try again.' };
+    if (error) return { error: 'Не удалось выйти. Попробуйте снова.' };
   } catch {
     return unavailable;
   }
@@ -111,6 +112,64 @@ export async function applyPublication(scope: Scope, _previous: FormState, form:
   redirect(destination);
 }
 
+// Use the same versioned writes as the editor. Never retry a create
+// automatically if a write fails. A saved empty draft can be recovered by ID.
+async function openReel(repo: ReturnType<typeof stageRepository>, scope: Scope, script: typeof experimentReel): Promise<FormState> {
+  const draft = {p_tenant:scope.tenant, p_project:scope.project, p_title:script.title, p_format:'Reels storyboard' as const};
+  let id: string | undefined;
+  try {
+    id = await repo.applyPublication({...draft, p_action:'create', p_initial_status:'draft'});
+    await repo.applyPublication({...draft, p_action:'edit', p_publication:id, p_revision:1, p_body:script.body});
+  } catch {
+    return {
+      error: id ? 'Проверьте сохранённый текст в черновике. Не создавайте его повторно.' :
+        'Не удалось подтвердить создание ролика. Проверьте список материалов перед повтором.',
+      values: {body:script.body}, recover: stagePath(scope.tenant, scope.project, id),
+    };
+  }
+  redirect(stagePath(scope.tenant,scope.project,id) + '&step=mount');
+}
+
+export async function startReel(scope: Scope, _: FormState, form: FormData): Promise<FormState> {
+  if (!isUuid(scope.tenant) || !isUuid(scope.project)) return unavailable;
+  let script;
+  try { script = quickReel(form.get('title'),form.get('captions')); }
+  catch (error) {
+    return {error:(error as Error).message, values:retain(form, {title:160,captions:20000})};
+  }
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  return openReel(repo,scope,script);
+}
+
+export async function startExperiment(tenant: string, _: FormState, form: FormData): Promise<FormState> {
+  const values = retain(form, {name:100});
+  if (!isUuid(tenant) || !values.name?.trim() || values.name.includes('\0')) {
+    return {error:'Введите название проекта до 100 символов.',values};
+  }
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  const template = experimentTemplate(values.name);
+  let project: string | undefined;
+  try {
+    const projects = await repo.projects(tenant);
+    if (projects.some(p=>p.name.trim().toLowerCase()===template.name.toLowerCase())) {
+      return {error:'Это название уже занято. Откройте проект из списка или выберите другое имя.',values};
+    }
+    project = await repo.importProjectTemplate(tenant, template);
+    // Re-importing after a rename can return an existing project.
+    if (projects.some(p=>p.id===project)) return {error:'Этот шаблон уже использован.',recover:stagePath(tenant,project)};
+    const {audience,voice,hook,cta,evidenceNotes} = template.strategy;
+    // Only one concurrent request can advance revision 1. Never overwrite later edits.
+    await repo.updateStrategy({p_tenant:tenant,p_project:project,p_revision:1,p_audience:audience,p_voice:voice,
+      p_hook:hook,p_cta:cta,p_evidence_notes:evidenceNotes,p_reviewed_source_url:'',p_profile:experimentProfile});
+  } catch {
+    return project ? {error:'Проверьте язык и настройки созданного проекта в стратегическом центре.',
+      recover:stagePath(tenant,project)} : {error:'Не удалось открыть новый проект. Проверьте список проектов и права владельца.',values};
+  }
+  return openReel(repo,{tenant,project},experimentReel);
+}
+
 export async function importManualDraft(binding: Parameters<typeof manualProvider.importResult>[0], _previous: FormState,
   form: FormData): Promise<FormState> {
   const repo = await authorizedRepository();
@@ -167,12 +226,33 @@ export async function saveMonth(scope: Scope, revision: number, start: string, _
   const repo = await authorizedRepository();
   if (!repo) return {error:'Сессия недоступна. Войдите ещё раз.'};
   try {
-    await repo.planDrafts(scope, revision, start, JSON.parse(raw));
+    const result = await repo.planDrafts(scope, revision, start, JSON.parse(raw));
+    if (result.singleOnly) {
+      if (result.items.length !== 1) return {error:'Пока можно сохранить только по одному черновику. Выберите один материал. Остальные останутся в плане.',singleOnly:true};
+      const calendar = await repo.calendar(scope,4,true);
+      const [row] = result.items;
+      if (calendar.from !== start || calendar.items.length>=100 || calendar.planned.length>=100 ||
+          calendar.planned.some(p=>p.planned_on===row.day) || calendar.items.some(p=>p.scheduled_on===row.day)) {
+        throw new RepositoryError('conflict');
+      }
+      const fields = {p_tenant:scope.tenant,p_project:scope.project,p_title:row.title,p_format:row.format};
+      let id: string | undefined;
+      try {
+        id = await repo.applyPublication({...fields,p_action:'create',p_initial_status:'draft'});
+        await repo.applyPublication({...fields,p_action:'edit',p_publication:id,p_revision:1,p_body:row.hook});
+        await repo.setEditorialIntent(scope,id,2,row.day);
+      } catch {
+        return {error:'Не удалось подтвердить все шаги. Проверьте текст и дату в проекте перед повтором.',
+          recover:stagePath(scope.tenant,scope.project,id)};
+      }
+      revalidatePath('/stage');
+      return {message:'Черновик добавлен в календарь.',singleOnly:true};
+    }
   } catch (error) {
     if (error instanceof RepositoryError) {
       if (error.code === 'conflict') return {error:'Настройки или календарь изменились. Проверьте даты и обновите план.'};
       if (error.code === 'forbidden') return {error:'Нет прав на создание черновиков в проекте.'};
-      if (error.code === 'unavailable') return {error:'Сохранение плана недоступно. Проверьте календарь перед повтором. Для функции нужна миграция планировщика.'};
+      if (error.code === 'unavailable') return {error:'Сохранение плана недоступно. Проверьте календарь перед повтором.'};
     }
     return {error:'Проверьте даты, заголовки, первые фразы и доступные площадки.'};
   }

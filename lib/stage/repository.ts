@@ -11,10 +11,10 @@ import { canRun, type PublicationOperation } from './validation';
 export class RepositoryError extends Error {
   constructor(readonly code: 'forbidden' | 'conflict' | 'invalid' | 'unavailable') {
     super({
-      forbidden: 'This organization, project or action is unavailable to your account.',
-      conflict: 'This publication changed. Reload to review the latest version before retrying.',
-      invalid: 'The action is unavailable for this status or a required field is invalid.',
-      unavailable: 'The workspace could not be loaded or updated. Try again shortly.',
+      forbidden: 'Нет доступа к проекту или действию.',
+      conflict: 'Материал изменился. Обновите страницу и проверьте новую версию.',
+      invalid: 'Проверьте статус материала и обязательные поля.',
+      unavailable: 'Не удалось загрузить или обновить проект. Попробуйте ещё раз.',
     }[code]);
   }
 }
@@ -113,8 +113,13 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
         throw new RepositoryError('conflict');
       }
       const items = validateMonth(rows, start, enabledFormats(brand.editorial_profile.platforms));
-      return result(await client.rpc('cfos_plan_drafts', { p_tenant: scope.tenant, p_project: scope.project,
-        p_revision: revision, p_start: start, p_items: items }));
+      const response = await client.rpc('cfos_plan_drafts', { p_tenant: scope.tenant, p_project: scope.project,
+        p_revision: revision, p_start: start, p_items: items });
+      // Only a missing procedure permits the legacy path. Never replay a timeout or
+      // split an atomic batch into multiple writes on older installations.
+      if (response.error?.code === 'PGRST202') return {singleOnly:true, items} as const;
+      result(response);
+      return {singleOnly:false} as const;
     },
     async calendar(scope: Scope, weeks: 1 | 4 = 1, rolling = false) {
       await membership(scope.tenant);

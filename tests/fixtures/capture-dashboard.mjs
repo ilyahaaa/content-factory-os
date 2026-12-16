@@ -85,6 +85,7 @@ try {
   const release = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await writeFile(output + '/release-mobile.png', Buffer.from(release.data, 'base64'));
   await captureMonth(new URL(projectUrl));
+  await captureStarter(projectUrl);
   if (process.argv[5]) await captureReel(projectUrl, process.argv[5]);
 } finally {
   socket.close();
@@ -198,4 +199,58 @@ async function captureMonth(url) {
   await evaluate(`document.querySelector('#month-drafts a').click()`);
   await waitFor('the planned draft', () => evaluate(`!!document.querySelector('.draft-composer [name=body]')`));
   assert.match(await evaluate(`document.querySelector('.draft-composer [name=body]').value`),/Everyday costs/);
+}
+
+async function captureStarter(projectUrl) {
+  await send('Page.navigate',{url:new URL('/stage',projectUrl).href});
+  await waitFor('owner project list',()=>evaluate('document.readyState==="complete" && !!document.querySelector(".launch-project input[name=name]")'));
+  await writeFile(output+'/start-mobile.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await evaluate(`document.querySelector(".launch-project input[name=name]").focus()`);
+  await send('Input.insertText',{text:'Тестовая редакция'});
+  assert.equal(await evaluate('document.querySelector(".launch-project input[name=name]").value'),'Тестовая редакция');
+  await evaluate('document.querySelector(".launch-project button").click()');
+  await waitFor('starter reel',()=>evaluate('document.querySelectorAll(".reel[open] .shot-plan li").length===5'));
+  assert.deepEqual(await evaluate(`[document.querySelector(".project-switch strong").innerText,
+    document.documentElement.scrollWidth,document.querySelectorAll(".reel input[type=file]").length]`),['Тестовая редакция',390,1]);
+  await writeFile(output+'/shoot-mobile.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await evaluate('document.querySelector(".editorial-nav a").click()');
+  await waitFor('reel shortcut',()=>evaluate('!!document.querySelector(".quick-reel")'));
+  await evaluate('document.querySelector(".quick-reel summary").click();document.querySelector(".quick-reel [name=title]").focus()');
+  await send('Input.insertText',{text:'Два плана'});
+  await evaluate('document.querySelector(".quick-reel textarea").focus()');
+  await send('Input.insertText',{text:'Утро\nНа улице'});
+  await evaluate('document.querySelector(".quick-reel button").click()');
+  await waitFor('two-scene draft',()=>evaluate('document.querySelectorAll(".reel[open] .shot-plan li").length===2'));
+  assert.equal(await evaluate('document.querySelector(".draft-composer textarea").value'),'Утро\n\nНа улице');
+
+  // The starter fixture simulates an installation without cfos_plan_drafts.
+  const month = new URL(await evaluate('location.href'));
+  month.searchParams.delete('publication');
+  month.searchParams.delete('step');
+  month.searchParams.set('view','calendar');
+  month.searchParams.set('tab','month');
+  await send('Page.navigate',{url:month.href});
+  await waitFor('the starter month',()=>evaluate(`
+    document.querySelector('.month-plan > button.primary')?.click();
+    document.querySelectorAll('.month-row').length===8
+  `));
+  const selectFirst = () => evaluate('document.querySelector(".month-row input[type=checkbox]").click()');
+  const save = async size => {
+    await waitFor('draft selection',()=>evaluate(`
+      JSON.parse(document.querySelector('.month-plan [name=selection]').value).length===${size}
+    `));
+    await evaluate('document.querySelector(".month-plan form .primary").click()');
+  };
+  await selectFirst();
+  await evaluate('document.querySelectorAll(".month-row input[type=checkbox]")[1].click()');
+  await save(2);
+  await waitFor('no partial batch',()=>evaluate(`
+    document.querySelector('.month-plan [role=alert]')?.innerText.includes('по одному') &&
+      !document.querySelector('#month-drafts a')
+  `));
+  await selectFirst();
+  await save(1);
+  await waitFor('one legacy calendar entry',()=>evaluate(`
+    document.querySelectorAll('#month-drafts a').length===1 && document.querySelectorAll('.month-row').length===7
+  `));
 }

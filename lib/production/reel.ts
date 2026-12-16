@@ -63,12 +63,36 @@ export function timeline(shots: readonly Shot[]) {
 }
 
 // Keep captions in script order when the editor swaps footage under them.
-export function reelCaptions(body: string) {
-  const paragraphs = draftSections(body).filter(s => s !== 'Manual import · Verify sources before approval.');
-  return paragraphs.map(p => {
+function isShot(part: string) {
+  return part !== 'Manual import · Verify sources before approval.' &&
+    !/^\[Unverified (?:claim|reference)\]/u.test(part);
+}
+
+export function shootingList(body: string) {
+  return draftSections(body).filter(isShot).map(p => {
     const explicit = p.match(/^(?:Caption|Титр):[ \t]*([^\r\n]*)/imu);
-    return (explicit ? explicit[1] : p).replace(/\s+/gu, ' ').trim();
+    return {
+      caption: (explicit ? explicit[1] : p).replace(/\s+/gu, ' ').trim(),
+      direction: explicit ? p.replace(explicit[0], '').trim() : '',
+    };
   });
+}
+
+export function reelCaptions(body: string) {
+  return shootingList(body).map(shot => shot.caption);
+}
+
+export function quickReel(title: unknown, text: unknown) {
+  if (typeof title !== 'string' || !title.trim() || title.length > 160 || title.includes('\0')) {
+    throw new Error('Добавьте короткий заголовок.');
+  }
+  if (typeof text !== 'string' || text.length > 20000 || text.includes('\0')) throw new Error('Проверьте текст сцен.');
+  const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (lines.length < 2 || lines.length > maxShots) throw new Error('Введите от 2 до 10 титров, каждый с новой строки.');
+  if (lines.some(s => [...s].length > 42 || !isShot(s) || /^(?:Caption|Титр):/iu.test(s))) {
+    throw new Error('Для каждой сцены нужен сам титр до 42 символов, без служебных пометок.');
+  }
+  return {title: title.trim(), body: lines.join('\n\n')};
 }
 
 // Keep direction lines, manual-import warnings, blank lines and other scenes intact.
@@ -78,7 +102,7 @@ export function replaceCaption(body: string, scene: number, value: string, langu
   let index = 0;
   let replaced = false;
   const updated = body.split(/(\r?\n\s*\r?\n)/u).map((part, i) => {
-    if (i % 2 || !part.trim() || part.trim() === 'Manual import · Verify sources before approval.') return part;
+    if (i % 2 || !part.trim() || !isShot(part.trim())) return part;
     if (index++ !== scene) return part;
     replaced = true;
     const prefix = /^(\s*(?:Caption|Титр):[ \t]*)[^\r\n]*/imu;

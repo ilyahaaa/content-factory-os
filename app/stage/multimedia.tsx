@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, ProjectStrategy, Role, Scope, ServerPublication } from '../../lib/stage/database';
 import { stagePath } from '../../lib/stage/paths';
 import { emptyBoard, parseBoard } from '../../lib/production/multimedia';
+import { issue, readIssue } from '../../lib/production/dispatch';
 import { MediaLibrary, MultimediaEditor } from './multimedia-editor';
 
 export async function Multimedia({scope,item,client,role,brand,report}:{
@@ -39,9 +40,17 @@ export async function Multimedia({scope,item,client,role,brand,report}:{
     try {initialBoard=parseBoard(JSON.stringify({...defaults,brandVersion:active.data.version,palette:colors}));}
     catch {initialBoard=defaults;}
   }
+  const lang=brand.editorial_profile.language;
+  const press=!record&&!report&&item.format==='Carousel'&&readIssue(item.title,item.body,lang);
+  if(press){
+    const scenes=issue(press.source,lang,press.opening).board.scenes;
+    // The full deep link remains in the publication. The board only permits URLs without queries or fragments.
+    initialBoard={...(initialBoard??emptyBoard()),scenes:scenes.map(scene=>({...scene,source:scene.source.split(/[?#]/u)[0]}))};
+  }
   return <section className="panel detail-panel">
     <Link href={back}>Назад к материалу</Link>
     <h2>Мультимедийная карусель</h2><p>{item.title}</p>
+    {press&&<p>Шесть сцен из черновика. Для редактируемой версии выберите материалы из библиотеки. Полная ссылка сохранена в тексте публикации.</p>}
     {report&&<p>Источник показателей — публичная проекция утверждённого отчёта v{report.report_revision}.</p>}
     {storage&&<StorageLibrary scope={scope} role={role} uploads={uploads?.data??[]} jobs={jobs?.data??[]}/>}
     <MediaLibrary key={assets.data.length} scope={scope} publication={item.id} version={record?.version??0} assets={assets.data} role={role} storageUploads={uploads?.data??[]}/>

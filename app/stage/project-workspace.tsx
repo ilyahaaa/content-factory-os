@@ -11,6 +11,8 @@ import { type adaptationSource, editorialDay, formatNames, nextMaterial, perThou
 import { ArrowRight, Plus } from 'lucide-react';
 import { savedCover } from '../../lib/production/edition';
 import { CoverDownload } from './reel-cover';
+import { readIssue } from '../../lib/production/dispatch';
+import { PressDesk } from './press-desk';
 import { ReelPacket } from './reel-packet';
 import { ReelStudio } from './reel-studio';
 import { CopyText } from './copy-text';
@@ -41,6 +43,8 @@ export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation,
     ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
   const suggestions = brand.editorial_profile ? editorialIdeas(brand.editorial_profile) : [];
   const carousel = selected?.format === 'Carousel' ? carouselSlides(selected.title, selected.body) : null;
+  const restored = selected?.format==='Carousel'&&!linked&&role!=='reviewer'
+    ? readIssue(selected.title,selected.body,brand.editorial_profile.language) : null;
   const cover = selected && !linked && role!=='reviewer' ? savedCover(selected) : null;
   const today = editorialDay(workspace.project.editorial_timezone);
   const focus = nextMaterial(items, role, today);
@@ -63,6 +67,9 @@ export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation,
         <strong>{nextAction[focus.status]} <ArrowRight size={18} aria-hidden /></strong>
       </Link>}
       {canRun(role, 'create') && <>
+        {brand.editorial_profile.platforms.includes('instagram')&&
+          <PressDesk key={[viewer,tenant,project,today,brand.strategy_revision].join('/')} lang={brand.editorial_profile.language}
+            options={{scope,viewer,revision:brand.strategy_revision,today}}/>}
         <QuickReelForm action={startReel.bind(null,scope)} language={brand.editorial_profile.language} />
         {brand.editorial_profile.platforms.includes('instagram') && <ReelPacket key={[viewer,tenant,project].join('/')} viewer={viewer} scope={scope}
           revision={brand.strategy_revision} today={today} language={brand.editorial_profile.language}
@@ -87,6 +94,7 @@ export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation,
         <ReelStudio memoryKey={[viewer,tenant,project,selected.id].join('/')} key={viewer+selected.id} startOpen={startInStudio} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
           edit={editable && selected.status==='draft' ? {id:selected.id,title:selected.title,action} : undefined}
           release={release ? release + '&as=txt' : null} />}
+      {restored&&<PressDesk key={selected.id+'/'+selected.revision} lang={brand.editorial_profile.language} saved={restored}/>}
       {cover && <CoverDownload key={selected.id+'/'+selected.revision} cover={cover} revision={selected.revision}
         body={selected.body} release={release}/>}
       <div key={`${selected.id}/${selected.revision}`}>

@@ -25,7 +25,7 @@ node tests/fixtures/staging-screenshot.mjs > "$scratch/mock.log" 2>&1 &
 mock_pid=$!
 CFOS_MODE=staging CFOS_STAGE_ORIGIN=http://127.0.0.1:38221 CFOS_SUPABASE_URL=http://127.0.0.1:38222 \
 CFOS_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic TELEGRAM_BOT_ID=314 NEXT_TELEMETRY_DISABLED=1 \
-node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 38221 > "$scratch/web.log" 2>&1 &
+node --import ./tests/fixtures/press-offline.mjs node_modules/next/dist/bin/next start -H 127.0.0.1 -p 38221 > "$scratch/web.log" 2>&1 &
 web_pid=$!
 for ((attempt = 0; attempt < 30; attempt++)); do
   if curl --noproxy '*' -fsS http://127.0.0.1:38221/stage/login >/dev/null 2>&1; then break; fi
@@ -56,7 +56,7 @@ mkdir -p "$scratch/chrome"
 browser_pid=$!
 reel_args=()
 if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then reel_args=("$scratch"); fi
-if ! NO_PROXY=127.0.0.1 timeout 75s node tests/fixtures/capture-dashboard.mjs \
+if ! NO_PROXY=127.0.0.1 timeout 145s node tests/fixtures/capture-dashboard.mjs \
     "$scratch/chrome/DevToolsActivePort" "$fixture" "$output" "${reel_args[@]}"; then
   for log in browser web mock; do
     printf '\nLast lines of %s.log\n' "$log" >&2

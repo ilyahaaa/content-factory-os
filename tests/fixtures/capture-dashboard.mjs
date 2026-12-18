@@ -4,8 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const [portFile, fixtureUrl, output] = process.argv.slice(2);
-async function waitFor(stage, probe) {
-  for (let attempt = 0; attempt < 175; attempt++) {
+async function waitFor(stage, probe, attempts=175) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const value = await probe().catch(() => null);
     if (value) return value;
     await delay(100);
@@ -90,7 +90,10 @@ try {
   await writeFile(output + '/release-mobile.png', Buffer.from(release.data, 'base64'));
   await captureMonth(new URL(projectUrl));
   await captureStarter(projectUrl);
-  if (process.argv[5]) await captureReel(projectUrl, process.argv[5]);
+  if (process.argv[5]) {
+    await capturePress(process.argv[5]);
+    await captureReel(projectUrl, process.argv[5]);
+  }
 } finally {
   socket.close();
 }
@@ -182,6 +185,13 @@ async function captureMonth(url) {
     document.querySelectorAll('.month-row').length === 8
   `));
   assert.equal(await evaluate(`document.querySelector('.month-evidence summary').innerText.includes('Карусель')`),true);
+  await evaluate('document.querySelector(".month-plan > button.secondary:last-child").click()');
+  await waitFor('topic and opening retest',()=>evaluate('document.querySelectorAll(".story-trials button").length>=2'));
+  assert.ok(await evaluate('document.querySelector(".story-trials").innerText.includes("Transport")'));
+  await evaluate('document.querySelector(".story-trials").scrollIntoView()');
+  await writeFile(output+'/insights-mobile.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await evaluate('document.querySelector(".story-trials button").click()');
+  await waitFor('an editable recommended slot',()=>evaluate('document.querySelector(".month-row h4")?.innerText.includes("Transport")'));
   const selected = await evaluate(`
     document.querySelector('.month-plan').scrollIntoView();
     [...document.querySelectorAll('.month-row')].slice(0,2).map(row => {
@@ -202,7 +212,7 @@ async function captureMonth(url) {
   assert.equal(await evaluate('document.documentElement.scrollWidth'),390);
   await evaluate(`document.querySelector('#month-drafts a').click()`);
   await waitFor('the planned draft', () => evaluate(`!!document.querySelector('.draft-composer [name=body]')`));
-  assert.match(await evaluate(`document.querySelector('.draft-composer [name=body]').value`),/Everyday costs/);
+  assert.match(await evaluate(`document.querySelector('.draft-composer [name=body]').value`),/Transport/);
 }
 
 async function captureStarter(projectUrl) {
@@ -287,4 +297,56 @@ async function captureStarter(projectUrl) {
   await waitFor('the visual calendar',()=>evaluate('document.querySelectorAll(".calendar-poster canvas").length===8'));
   await evaluate('document.querySelector("#month-drafts").scrollIntoView()');
   await writeFile(output+'/calendar-covers-mobile.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+}
+
+// Exercise the whole source-to-draft path with a local feed. No external API or hosted database.
+async function capturePress(scratch){
+  await evaluate('document.querySelector(".editorial-nav a").click()');
+  await waitFor('source cards on Today',()=>evaluate('!!document.querySelector(".press-go")'));
+  await evaluate('document.querySelector(".press-desk").open=true;document.querySelector(".press-go").click()');
+  await waitFor('local press feed',()=>evaluate('document.querySelector(".press-source") || document.querySelector(".press-desk [role=alert]") ? true : false'));
+  const ready=await waitFor('six playable slides',()=>evaluate(`
+    document.querySelector(".press-desk [role=alert]")?.innerText ||
+    document.querySelector(".press-player video")?.readyState>=1
+  `),600);
+  assert.equal(ready,true);
+  assert.deepEqual(await evaluate(`(() => {
+    const video=document.querySelector('.press-player video');
+    video.pause();
+    document.querySelector('.press-player').scrollIntoView();
+    return [video.videoWidth,video.videoHeight,video.duration,document.documentElement.scrollWidth,
+      document.querySelector('.press-plan').disabled,document.querySelector('.press-source a').href];
+  })()`),[1080,1350,4,390,true,'https://www.cbr.ru/press/synthetic-example']);
+  await writeFile(output+'/auto-carousel-mobile.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  const data=await evaluate(`(async()=>{
+    const blob=await (await fetch(document.querySelector('.press-player a[download]').href)).blob();
+    return new Promise(resolve=>{
+      const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(blob);
+    });
+  })()`);
+  const zip=Buffer.from(data,'base64');
+  const {unzipSync}=await import('fflate');
+  const files=unzipSync(zip);
+  assert.equal(Object.keys(files).length,13);
+  assert.match(new TextDecoder().decode(files['draft.txt']),/учебном примере/);
+  for(let i=1;i<=6;i++){
+    const name='draft-0'+i;
+    const png=Buffer.from(files[name+'.png']);
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1080,1350]);
+    const file=scratch+'/'+name+'.mp4';
+    await writeFile(file,files[name+'.mp4']);
+    const info=JSON.parse(execFileSync('ffprobe',['-v','error','-count_frames','-show_entries',
+      'stream=codec_name,width,height,avg_frame_rate,nb_read_frames,duration','-of','json',file],
+      {encoding:'utf8'}));
+    const [video]=info.streams;
+    assert.deepEqual([video.codec_name,video.width,video.height,video.avg_frame_rate,Number(video.nb_read_frames)],
+      ['h264',1080,1350,'24/1',96]);
+  }
+  await writeFile(output+'/auto-carousel.zip',zip);
+  await evaluate('document.querySelector(".press-inner > .press-check input").click()');
+  await waitFor('confirmation',()=>evaluate('!!document.querySelector(".press-plan:enabled")'));
+  await evaluate('document.querySelector(".press-plan").click()');
+  await waitFor('a saved draft',()=>evaluate('!!document.querySelector(".press-open")'));
+  await evaluate('document.querySelector(".press-open").click()');
+  await waitFor('reopen video plan',()=>evaluate('document.querySelector(".press-desk summary")?.innerText.includes("по источнику")'));
 }

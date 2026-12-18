@@ -45,11 +45,12 @@ const dayBefore = n => {
   return date.toISOString().slice(0,10);
 };
 rows.publication_metrics = [];
-for (let i=0; i<4; i++) {
+for (let i=0; i<6; i++) {
   const id = '40000000-0000-0000-0000-00000000000'+(i+4);
-  rows.publications.push({...rows.publications[0],id,title:'Studio study '+(i+1),format:i<2?'Carousel':'Reels storyboard',
+  rows.publications.push({...rows.publications[0],id,title:'Studio study '+(i+1)+' · '+(i<4?'Transport':'Everyday costs'),format:i<2?'Carousel':'Reels storyboard',
+    body:i<4?'Caption: Why walk?':'Caption: A short walk.',
     status:'published',scheduled_on:dayBefore(3+i)});
-  rows.publication_metrics.push({publication_id:id,measured_on:dayBefore(i+2),shares:i<2?9:2,saves:i<2?null:1,views:300});
+  rows.publication_metrics.push({publication_id:id,measured_on:dayBefore(i+2),shares:i<2?9:i<4?5:1,saves:i<2?null:1,views:300});
 }
 const starter = '20000000-0000-0000-0000-000000000002';
 const starterPosts = [];

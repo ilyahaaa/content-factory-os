@@ -7,7 +7,10 @@ import type { Scope } from '../../lib/stage/database';
 import { parseDailyMetrics } from '../../lib/stage/metrics';
 import { experimentProfile, experimentReel, experimentTemplate, parseProjectTemplate } from '../../lib/stage/project-template';
 import { readReelPack, storyBody } from '../../lib/production/reel-pack';
-import { offsetDate } from '../../lib/stage/month';
+import { offsetDate, type Measure } from '../../lib/stage/month';
+import { editorialDay } from '../../lib/stage/editorial';
+import { collect } from '../../lib/production/press';
+import { issue, shortlist } from '../../lib/production/dispatch';
 import { quickReel } from '../../lib/production/reel';
 import { stagePath } from '../../lib/stage/paths';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
@@ -325,7 +328,6 @@ export async function planStory(scope:Scope, revision:number, start:string, day:
   if (!isUuid(scope.tenant) || !isUuid(scope.project) || !validDate(start) || !validDate(day)) return unavailable;
   const repo = await authorizedRepository();
   if (!repo) return unavailable;
-  let id:string|undefined;
   try {
     const {role,brand} = await repo.workspace(scope);
     if ((role!=='owner' && role!=='editor') || !brand.editorial_profile.platforms.includes('instagram')) {
@@ -336,7 +338,14 @@ export async function planStory(scope:Scope, revision:number, start:string, day:
     if(pack.stories.length!==1) return unavailable;
     const story=pack.stories[0];
     const body=storyBody(story,pack.language);
-    const match=await repo.reelByTitle(scope,story.title);
+    return savePrepared(repo,scope,start,day,story.title,body,'Reels storyboard');
+  }catch(error){return actionError(error);}
+}
+
+async function savePrepared(repo:Repo,scope:Scope,start:string,day:string,title:string,body:string,format:'Reels storyboard'|'Carousel'){
+  let id:string|undefined;
+  try{
+    const match=await repo.draftByTitle(scope,title,format);
     if (match) {
       if (match.body===body && match.planned_on && match.status==='draft') return {id:match.id};
       return {error:'Материал с таким названием уже есть. Проверьте его перед продолжением.',
@@ -346,7 +355,7 @@ export async function planStory(scope:Scope, revision:number, start:string, day:
     if (calendar.from!==start || day<start || day>=offsetDate(start,28) || calendar.planned.length>=100 ||
         calendar.items.length>=100 || calendar.planned.some(r=>r.planned_on===day) ||
         calendar.items.some(r=>r.scheduled_on===day)) return {error:'Дата занята или план изменился. Обновите календарь.'};
-    const fields = {p_tenant:scope.tenant,p_project:scope.project,p_title:story.title,p_format:'Reels storyboard' as const};
+    const fields = {p_tenant:scope.tenant,p_project:scope.project,p_title:title,p_format:format};
     id=await repo.applyPublication({...fields,p_action:'create',p_initial_status:'draft'});
     await repo.applyPublication({...fields,p_action:'edit',p_publication:id,p_revision:1,p_body:body});
     await repo.setEditorialIntent(scope,id,2,day);
@@ -355,4 +364,62 @@ export async function planStory(scope:Scope, revision:number, start:string, day:
     return {error:'Сохранение остановлено. Проверьте текст и дату в проекте перед повтором.',
       recover:stagePath(scope.tenant,scope.project,id)};
   }
+}
+
+type Repo=ReturnType<typeof stageRepository>;
+async function pressRoom(repo:Repo,scope:Scope,revision:number) {
+  const {brand,role,project}=await repo.workspace(scope);
+  const profile=brand.editorial_profile;
+  if((role!=='editor'&&role!=='owner')||!profile.platforms.includes('instagram'))throw new RepositoryError('forbidden');
+  if(brand.strategy_revision!==revision)throw new RepositoryError('conflict');
+  return {profile,today:editorialDay(project.editorial_timezone)};
+}
+
+export async function discoverStories(scope:Scope,revision:number,measure:Measure){
+  if(!isUuid(scope.tenant)||!isUuid(scope.project)||!['saves','follows','shares'].includes(measure))return unavailable;
+  const repo=await authorizedRepository();
+  if(!repo)return unavailable;
+  try{
+    const {profile,today}=await pressRoom(repo,scope,revision);
+    const seeds=[profile.topic,...profile.pillars.split(/\r?\n/u)].map(s=>s.trim()).filter(Boolean).slice(0,4);
+    const [feed,summary,calendar]=await Promise.all([
+      collect(profile.language,today),
+      repo.monthlySignals(scope,today,['Carousel'],seeds).catch(()=>null),
+      repo.calendar(scope,4,true),
+    ]);
+    if(!feed.items.length)return {error:'Не нашли свежих материалов в официальных лентах. Попробуйте позже.'};
+    const trials=summary?.trials[measure]??[];
+    const topic=trials.find(t=>t.dimension==='topic');
+    const opening=trials.find(t=>t.dimension==='opening');
+    const used=new Set([...calendar.planned,...calendar.items].map(r=>r.title));
+    const picks=shortlist(feed.items,profile.language,seeds,topic?.value)
+      .filter(({source})=>!(['question','statement'] as const).some(o=>used.has(issue(source,profile.language,o).title)));
+    if(!picks.length)return {error:'Подходящие истории уже в плане. Дождитесь новых записей в лентах.'};
+    const days=Array.from({length:28},(_,i)=>offsetDate(today,i)).filter(day=>
+      !calendar.planned.some(r=>r.planned_on===day)&&!calendar.items.some(r=>r.scheduled_on===day));
+    return {picks,topic,opening,days,today,missing:feed.missing,available:!!summary};
+  }catch(error){return actionError(error);}
+}
+
+export async function planIssue(scope:Scope,revision:number,start:string,day:string,title:string,body:string){
+  if(!isUuid(scope.tenant)||!isUuid(scope.project)||!validDate(start)||!validDate(day)||
+    typeof title!=='string'||title.length>160||typeof body!=='string'||body.length>4000)return unavailable;
+  const repo=await authorizedRepository();
+  if(!repo)return unavailable;
+  try{
+    const {profile,today}=await pressRoom(repo,scope,revision);
+    if(start!==today)throw new RepositoryError('conflict');
+    // Never trust a client-supplied link, figure, language or news headline. Re-read only fixed feeds.
+    const {items}=await collect(profile.language,today);
+    for(const source of items){
+      for(const opening of ['question','statement'] as const){
+        const copy=issue(source,profile.language,opening);
+        if(copy.title===title&&copy.body===body){
+          await pressRoom(repo,scope,revision);
+          return savePrepared(repo,scope,start,day,copy.title,copy.body,'Carousel');
+        }
+      }
+    }
+    return {error:'Первоисточник изменился или недоступен. Обновите подборку и проверьте выпуск.'};
+  }catch(error){return actionError(error);}
 }

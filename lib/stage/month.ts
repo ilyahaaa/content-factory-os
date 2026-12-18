@@ -2,11 +2,11 @@ import { validDate } from '../../app/workflow.ts';
 import type { EditorialProfile, Format, ServerPublication } from './database.ts';
 import { perThousand } from './editorial.ts';
 
-export type Measure = 'shares' | 'saves';
+export type Measure = 'shares' | 'saves' | 'follows';
 export type Observation = { topic: string; note: string; interest: number; approach: 'story' | 'test' | 'contrast' };
 export type PlanItem = { day: string; format: Format; title: string; hook: string };
 export type Insight = { format: Format; posts: number; views: number; rate: number | null };
-type RecordDay = { publication_id: string; measured_on: string; views: number; shares: number; saves?: number | null };
+export type RecordDay = { publication_id: string; measured_on: string; views: number; shares: number; saves?: number | null; follows?:number|null };
 export type Evidence = Record<Measure, Insight[]>;
 
 export function offsetDate(day: string, days: number) {
@@ -23,30 +23,35 @@ export function enabledFormats(platforms: EditorialProfile['platforms']) {
 }
 
 // Compare one complete calendar day per publication, not lifetime totals of different ages.
-export function evidenceForMonth(today: string, formats: Format[],
-  publications: Pick<ServerPublication,'id'|'status'|'format'|'scheduled_on'|'deleted_at'>[],
-  metrics: RecordDay[]): Evidence {
-  const posts = new Map(publications.filter(p => p.status === 'published' && !p.deleted_at && p.scheduled_on)
-    .map(p => [p.id,p]));
-  const from = offsetDate(today,-28);
-  function summary(metric: Measure) {
-    return formats.map(format => {
-      const seen = new Set<string>();
-      let views = 0, count = 0;
-      for (const row of metrics) {
-        const p = posts.get(row.publication_id);
-        const n = row[metric];
-        if (!p?.scheduled_on || p.format !== format || seen.has(p.id) || row.measured_on < from ||
-          row.measured_on >= today || offsetDate(p.scheduled_on,1) !== row.measured_on ||
-          n == null || row.views < 100) continue;
-        seen.add(p.id);
-        views += row.views;
-        count += n;
-      }
-      return { format, posts: seen.size, views, rate: perThousand(count,views) };
+type Publication = Pick<ServerPublication,'id'|'status'|'format'|'scheduled_on'|'deleted_at'>;
+export function comparableReadings<T extends Publication>(today:string, publications:T[], metrics:RecordDay[], metric:Measure) {
+  const posts=new Map(publications.filter(p=>p.status==='published'&&!p.deleted_at&&p.scheduled_on).map(p=>[p.id,p]));
+  const from=offsetDate(today,-28);
+  const seen=new Set<string>();
+  const samples:{post:T; views:number; count:number}[]=[];
+  for(const row of metrics) {
+    const post=posts.get(row.publication_id);
+    const count=row[metric];
+    if (!post?.scheduled_on || seen.has(post.id) || row.measured_on<from || row.measured_on>=today ||
+        offsetDate(post.scheduled_on,1)!==row.measured_on || count==null || !Number.isSafeInteger(count) ||
+        count<0 || !Number.isSafeInteger(row.views) || row.views<100) continue;
+    seen.add(post.id);
+    samples.push({post,views:row.views,count});
+  }
+  return samples;
+}
+
+export function evidenceForMonth(today:string, formats:Format[], publications:Publication[], metrics:RecordDay[]):Evidence {
+  function summary(measure:Measure) {
+    const sample=comparableReadings(today,publications,metrics,measure);
+    return formats.map(format=>{
+      const rows=sample.filter(s=>s.post.format===format);
+      const views=rows.reduce((n,r)=>n+r.views,0);
+      const count=rows.reduce((n,r)=>n+r.count,0);
+      return {format,posts:rows.length,views,rate:perThousand(count,views)};
     });
   }
-  return { shares: summary('shares'), saves: summary('saves') };
+  return {shares:summary('shares'),saves:summary('saves'),follows:summary('follows')};
 }
 
 export function formatToRetest(stats: Insight[]) {

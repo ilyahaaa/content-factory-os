@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DailyMetrics } from './metrics';
 import type { ProjectTemplate } from './project-template';
 import { enabledFormats, evidenceForMonth, offsetDate, validateMonth } from './month';
+import { trialsForMonth } from './insights';
 import { editorialDay } from './editorial';
 import { editorialWeek } from './calendar';
 import type { Database, ProjectArgs, PublicationArgs, Scope, StrategyArgs } from './database';
@@ -79,10 +80,10 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       return { role, project: selectedProject, brand: result(brand), items: result(items),
         events: result(events), selected: item, metrics };
     },
-    async reelByTitle(scope: Scope, title:string) {
+    async draftByTitle(scope: Scope, title:string, format:'Reels storyboard'|'Carousel') {
       await membership(scope.tenant);
       const rows=result(await client.from('publications').select('id,body,planned_on,status')
-        .eq('tenant_id',scope.tenant).eq('project_id',scope.project).eq('format','Reels storyboard')
+        .eq('tenant_id',scope.tenant).eq('project_id',scope.project).eq('format',format)
         .eq('title',title).is('deleted_at',null).limit(1));
       return rows[0];
     },
@@ -93,14 +94,14 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       return result(await client.from('content_jobs').select('id, format, status, attempt, failure, publication_id')
         .eq('tenant_id', scope.tenant).eq('project_id', scope.project).order('created_at', { ascending: false }).limit(25));
     },
-    async monthlySignals(scope: Scope, day: string, formats: ReturnType<typeof enabledFormats>) {
+    async monthlySignals(scope: Scope, day: string, formats: ReturnType<typeof enabledFormats>, seeds:string[]=[]) {
       const {role} = await membership(scope.tenant);
       if (!canRun(role, 'create')) throw new RepositoryError('forbidden');
       const [published, measurements] = await Promise.all([
-        client.from('publications').select('id,format,scheduled_on,status,deleted_at')
+        client.from('publications').select('id,format,scheduled_on,status,deleted_at,title,body')
           .eq('tenant_id',scope.tenant).eq('project_id',scope.project).eq('status','published').is('deleted_at',null)
           .gte('scheduled_on',offsetDate(day,-29)).lt('scheduled_on',day).limit(1000),
-        client.from('publication_metrics').select('publication_id,measured_on,views,shares,saves')
+        client.from('publication_metrics').select('publication_id,measured_on,views,shares,saves,follows')
           .eq('tenant_id',scope.tenant).eq('project_id',scope.project)
           .gte('measured_on',offsetDate(day,-28)).lt('measured_on',day).limit(1000),
       ]);
@@ -108,7 +109,7 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       const metrics = result(measurements);
       // Incomplete windows should never silently change a recommendation.
       if (posts.length >= 1000 || metrics.length >= 1000) return null;
-      return evidenceForMonth(day, formats, posts, metrics);
+      return {...evidenceForMonth(day, formats, posts, metrics),trials:trialsForMonth(day,formats,posts,metrics,seeds)};
     },
     async planDrafts(scope: Scope, revision: number, start: string, rows: unknown) {
       const {role} = await membership(scope.tenant);

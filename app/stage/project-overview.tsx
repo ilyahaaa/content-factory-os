@@ -84,14 +84,15 @@ export async function MonthCalendar({repo, scope, workspace}: {
   const {brand,role} = workspace;
   const {topic,pillars,language,platforms} = brand.editorial_profile;
   const formats = enabledFormats(platforms);
-  const evidence = role !== 'reviewer' ? await repo.monthlySignals(scope,from,formats).catch(() => null) : null;
+  const seeds=[...new Set([topic,...pillars.split(/\r?\n/)].map(v=>v.trim()).filter(Boolean))].slice(0,4);
+  const evidence = role !== 'reviewer' ? await repo.monthlySignals(scope,from,formats,seeds).catch(() => null) : null;
   const occupied = [...items.map(p => p.scheduled_on),...planned.map(p => p.planned_on)].filter((d): d is string => !!d);
   return <div className="editorial-desk">
     <div className="today-heading"><h2>План на месяц</h2>
       <Link prefetch={false} href={stagePath(scope.tenant,scope.project,undefined,'calendar')}>На неделю</Link></div>
     {role !== 'reviewer' && <MonthPlanner key={[scope.tenant,scope.project,brand.strategy_revision,from].join('/')}
       today={from} language={language} formats={formats} occupied={occupied} evidence={evidence}
-      seeds={[...new Set([topic,...pillars.split(/\r?\n/)].map(v=>v.trim()).filter(Boolean))].slice(0,4)}
+      seeds={seeds}
       save={saveMonth.bind(null,scope,brand.strategy_revision,from)} />}
     <div id="month-drafts"><CalendarEntries calendar={calendar} scope={scope} weeks={4} workspace={workspace} /></div>
   </div>;

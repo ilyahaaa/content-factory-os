@@ -5,10 +5,11 @@ import type { Format } from '../../lib/stage/database';
 import { formatNames } from '../../lib/stage/editorial';
 import { formatToRetest, importMonth, offsetDate, proposeMonth, validateMonth,
   type Evidence, type Measure, type Observation, type PlanItem } from '../../lib/stage/month';
+import { measures, retestOpening, type Comparison, type Trials } from '../../lib/stage/insights';
 import { CopyText } from './copy-text';
 import type { FormState } from './forms';
 
-type Props = { today: string; language: 'en'|'ru'; formats: Format[]; occupied: string[]; evidence: Evidence | null;
+type Props = { today: string; language: 'en'|'ru'; formats: Format[]; occupied: string[]; evidence: (Evidence & {trials:Trials}) | null;
   seeds: string[]; save: (state: FormState, form: FormData) => Promise<FormState> };
 const topicDefaults = (topic: string): Observation => ({topic:topic.slice(0,85), note:'', interest:0, approach:'story'});
 const dayLabel = new Intl.DateTimeFormat('ru-RU',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
@@ -44,6 +45,8 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
   },[state]);
   const stats = evidence?.[metric] ?? formats.map(format=>({format,posts:0,views:0,rate:null}));
   const retest = formatToRetest(stats);
+  const trials=evidence?.trials[metric]??[];
+  const [applied,setApplied]=useState<Comparison>();
   const until = offsetDate(today,27);
   const choice = items.filter((_,i)=>selected.includes(i));
   const available = choice.every(row=>!occupied.includes(row.day));
@@ -64,10 +67,18 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
   function changeTopic(i: number, value: Partial<Observation>) {
     setTopics(topics.map((t,k)=>i===k?{...t,...value}:t));
   }
-  function generate() {
+  function generate(trial?:Comparison) {
     try {
-      const rows = proposeMonth(today,language,stats,topics,cadence,occupied);
+      const subject=trial?.dimension==='topic'?trial.value:topics.find(t=>t.topic.trim())?.topic;
+      const inputs=trial?.dimension==='topic'?[topicDefaults(trial.value),...topics.filter(t=>t.topic!==trial.value)]:topics;
+      const rows = proposeMonth(today,language,stats,inputs,cadence,occupied);
       if (!rows.length) throw new Error('Все дни заняты. Проверьте календарь ниже.');
+      if(trial&&subject){
+        const opening=retestOpening(subject,language,trial.dimension==='opening'?trial.value:'question');
+        const title=(language==='ru'?'Повторная проверка · ':'Retest · ')+subject.slice(0,85);
+        rows[0]={...rows[0],format:trial.format,title:trial.format==='Carousel'&&trial.dimension==='opening'?opening:title,hook:opening};
+      }
+      setApplied(trial);
       setWeeks(rows.map(row => Math.floor((Date.parse(row.day)-Date.parse(today))/604800000)));
       invalidate(); setNotes(false); setItems(rows); pick([]); mark(false);
     } catch (e) { setError((e as Error).message); }
@@ -119,12 +130,28 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
       <label className="field">Материалов в неделю<select value={cadence} onChange={e=>setCadence(Number(e.target.value))}>
         {[1,2,3].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
       <label className="field">Цель сравнения<select value={metric} onChange={e=>setMetric(e.target.value as Measure)}>
-        <option value="shares">Пересылки</option><option value="saves">Сохранения</option></select></label>
+        {Object.entries(measures).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
     </> : <h3>Выберите идеи для календаря</h3>}
+    {evidence && <div className="story-trials">
+      <h3>Что проверить повторно</h3>
+      {(items.length ? (applied?[applied]:[]) : trials).map(t=><div key={[t.dimension,t.format,t.value].join('/')}>
+        <strong>{t.dimension==='topic'?'Тема «'+t.value+'»':t.value==='question'?'Начать с вопроса':'Начать с утверждения'}</strong>
+        <p>{formatNames[t.format]} · {measures[metric].toLowerCase()} на 1 000 просмотров</p>
+        <p><b>{t.group.rate}</b> против <b>{t.rest.rate}</b> у остальных</p>
+        <small>{t.group.count} действий на {t.group.views} просмотров ({t.group.posts} мат.) и {t.rest.count} на {t.rest.views} ({t.rest.posts} мат.)</small>
+        {!items.length && <button className="button secondary" onClick={()=>generate(t)}>Проверить в первом слоте</button>}
+      </div>)}
+      {!trials.length && <p>Пока нет устойчивой разницы по темам и первым фразам. Оставляем место новым идеям.</p>}
+      {!!items.length&&!applied&&!!trials.length&&<p>План составлен без отдельного эксперимента.</p>}
+      <details className="audit"><summary>Как сравниваем</summary>
+        <p>Сравниваем внутри одного формата. Начало определяем по первому титру, заголовку обложки или первой строке. Темы берём из известных рубрик и совпадений заголовка с темами проекта.</p>
+        <p>За 28 дней берём показатели за следующий календарный день после выпуска от 100 просмотров. Нужно от двух материалов с каждой стороны и от трёх действий в выбранной группе. Если убрать любую одну публикацию, преимущество должно сохраниться. Это гипотеза для повторной проверки.</p>
+      </details>
+    </div>}
     <details className="audit month-evidence">
       <summary>{retest?'Попробовать ещё раз · '+formatNames[retest]:evidence?'Как подобраны форматы':'Метрики недоступны'}</summary>
       <p>Берём последние 28 полных дней. Сравниваем показатели за день после даты выпуска, от 100 просмотров. Пропуски исключаем.</p>
-      <p>{metric==='shares'?'Пересылки':'Сохранения'} на 1 000 просмотров</p>
+      <p>{measures[metric]} на 1 000 просмотров</p>
       {evidence && stats.map(row=><p key={row.format}>{formatNames[row.format]} · {row.rate ?? '—'} <small>({row.posts} мат.)</small></p>)}
       <p>{retest?'Формат с большей долей действий предлагаем чаще. Проверьте его на другой теме.':
         'Чередуем форматы. Чтобы отдать предпочтение одному формату Instagram, нужны минимум два материала каждого формата и разница в показателях.'}</p>
@@ -132,7 +159,7 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
     </details>
     {!items.length ? <>
       <p className="stage-hint">Подбор по правилам. Выше идут темы с большей оценкой. Занятые дни пропускаются. Фразы «в первом кадре» и «в финале» меняют подачу Reels. Текст заметок остаётся во вкладке.</p>
-      <button className="button primary" onClick={generate}>Предложить план</button>
+      <button className="button primary" onClick={()=>generate()}>Предложить план</button>
     </> : <>
       <p className="stage-hint">Отметьте идеи для календаря. Остальные останутся здесь до выхода со страницы.</p>
       {!state.message && items.length<cadence*4 && <p className="notice">В некоторые недели мало свободных дней. Существующие записи сохранены.</p>}

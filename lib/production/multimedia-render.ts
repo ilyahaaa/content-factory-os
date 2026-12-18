@@ -38,7 +38,7 @@ export function motionPlan(board:Board,index:number) {
   };
 }
 
-type Media = HTMLVideoElement|HTMLImageElement;
+type Media = HTMLVideoElement|HTMLImageElement|HTMLCanvasElement;
 export type Metric = PublicReport['metrics'][number];
 
 function wrap(ctx:CanvasRenderingContext2D, take:string, width:number) {
@@ -54,8 +54,8 @@ function wrap(ctx:CanvasRenderingContext2D, take:string, width:number) {
 
 function drawMedia(ctx:CanvasRenderingContext2D, media:Media, scene:Scene, box:Box) {
   const [x,y,w,h]=box;
-  const sw=media instanceof HTMLVideoElement?media.videoWidth:media.naturalWidth;
-  const sh=media instanceof HTMLVideoElement?media.videoHeight:media.naturalHeight;
+  const sw=media instanceof HTMLVideoElement?media.videoWidth:media instanceof HTMLImageElement?media.naturalWidth:media.width;
+  const sh=media instanceof HTMLVideoElement?media.videoHeight:media instanceof HTMLImageElement?media.naturalHeight:media.height;
   if (!sw||!sh) return;
   const scale=Math.max(w/sw,h/sh)*scene.zoom;
   ctx.save();

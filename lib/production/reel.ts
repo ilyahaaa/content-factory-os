@@ -144,3 +144,29 @@ export async function verifyReelRelease(url: string, body: string, signal?: Abor
     throw new Error('Версия недоступна. Обновите страницу и проверьте согласование и готовность проекта.');
   }
 }
+
+// Preserve every word. Only adapt a single plain-text draft, never shot directions,
+// imported warnings, approved copy or an already structured script.
+export function distributeCaption(body:string, count:number) {
+  const text=body.trim();
+  if(!Number.isInteger(count) || count<2 || count>maxShots || !text || /[\r\n]/u.test(text) ||
+     !isShot(text) || /^(?:Caption|Титр):/iu.test(text) || text.length>count*85) return null;
+  const words=text.split(/\s+/u);
+  if(words.length<count) return null;
+  const lines:string[]=[];
+  for(let n=count;n>1;n--){
+    const aim=words.join(' ').length/n;
+    let best=0,score=Infinity;
+    for(let i=1;i<=words.length-n+1;i++){
+      const left=words.slice(0,i).join(' ');
+      if([...left].length>42) break;
+      if(/^[—–,.:;!?]$/u.test(words[i])) continue;
+      const penalty=Math.abs(left.length-aim)+(/[.!?,:;»—–]$/u.test(left)?0:5);
+      if(penalty<score){score=penalty;best=i;}
+    }
+    if(!best) return null;
+    lines.push(words.splice(0,best).join(' '));
+  }
+  lines.push(words.join(' '));
+  try {return quickReel('Reels',lines.join('\n')).body;} catch {return null;}
+}

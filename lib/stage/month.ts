@@ -55,6 +55,15 @@ export function formatToRetest(stats: Insight[]) {
   return instagram.sort((a,b) => b.rate! - a.rate!)[0].format;
 }
 
+// Extract only the placement cue. Never copy free-form private notes into an idea.
+function revealCue(note:string, language:'ru'|'en') {
+  const end=/в финал|на финал|в конце|в последнем кадре|at the end|last (?:frame|shot)|reveal last/iu.test(note);
+  const start=/в первом кадре|с первого кадра|в начале|first (?:frame|shot)|up front/iu.test(note);
+  if (end===start) return '';
+  if (language==='ru') return end?'Разгадка в конце. ':'Сначала результат. ';
+  return end?'Reveal at the end. ':'Result first. ';
+}
+
 const angles = {
   ru: {
     story: ['С чего всё началось?', 'Как выглядит обычный день?', 'Какая мелочь меняет всё?', 'Что стоит повторить?'],
@@ -110,7 +119,8 @@ export function proposeMonth(today: string, language: EditorialProfile['language
         test:['A one-day trial','A second test','What could go wrong','One week later'],
         contrast:['Two approaches','One change','The first difference','Another way'],
       })[approach][variant];
-      const hook = (language === 'ru' ? '«' + subject + '»' : '“' + subject + '”') + ' — ' + question.charAt(0).toLowerCase() + question.slice(1);
+      const cue = format==='Reels storyboard' ? revealCue(topic.note,language) : '';
+      const hook = (language === 'ru' ? '«' + subject + '»' : '“' + subject + '”') + ' — ' + (cue ? cue+question : question.charAt(0).toLowerCase()+question.slice(1));
       rows.push({day, format, title:angle + ' · ' + subject, hook});
     }
   }

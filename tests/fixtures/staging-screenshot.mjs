@@ -143,6 +143,11 @@ createServer(async (request, response) => {
     if (table==='publications') row=starterPosts;
     if (table==='publication_metrics') row=[];
   }
+  if (table==='publications') {
+    for (const key of ['title','format']) {
+      if (url.searchParams.has(key)) row=row.filter(r=>'eq.'+r[key]===url.searchParams.get(key));
+    }
+  }
   if (table === 'publications' && url.searchParams.has('id')) {
     row = row.filter(item => 'eq.' + item.id === url.searchParams.get('id'));
   }

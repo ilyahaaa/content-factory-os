@@ -79,6 +79,13 @@ export function stageRepository(client: SupabaseClient<Database>, userId: string
       return { role, project: selectedProject, brand: result(brand), items: result(items),
         events: result(events), selected: item, metrics };
     },
+    async reelByTitle(scope: Scope, title:string) {
+      await membership(scope.tenant);
+      const rows=result(await client.from('publications').select('id,body,planned_on,status')
+        .eq('tenant_id',scope.tenant).eq('project_id',scope.project).eq('format','Reels storyboard')
+        .eq('title',title).is('deleted_at',null).limit(1));
+      return rows[0];
+    },
     async queue(scope: Scope) {
       const { role } = await membership(scope.tenant);
       if (role !== 'owner' && role !== 'editor') throw new RepositoryError('forbidden');

@@ -9,6 +9,7 @@ import { metricRecommendation } from '../../lib/stage/metrics';
 import { stagePath } from '../../lib/stage/paths';
 import { type adaptationSource, editorialDay, formatNames, nextMaterial, perThousand, stageStatusLabels } from '../../lib/stage/editorial';
 import { ArrowRight, Plus } from 'lucide-react';
+import { ReelPacket } from './reel-packet';
 import { ReelStudio } from './reel-studio';
 import { CopyText } from './copy-text';
 import { allowedActions, allowEdit, canRun } from '../../lib/stage/validation';
@@ -24,8 +25,8 @@ const nextAction: Record<Status, string> = {
 
 type Workspace = Awaited<ReturnType<ReturnType<typeof stageRepository>['workspace']>>;
 
-export function ProjectWorkspace({ scope, workspace, linked, adaptation, startInStudio, canExport }: {
-  canExport: boolean;
+export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation, startInStudio, canExport }: {
+  viewer: string; canExport: boolean;
   startInStudio?: boolean;
   scope: Scope; workspace: Workspace; adaptation?: ReturnType<typeof adaptationSource> | null;
   linked?: Database['public']['Tables']['storytelling_publications']['Row'] | null;
@@ -60,6 +61,10 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation, startIn
       </Link>}
       {canRun(role, 'create') && <>
         <QuickReelForm action={startReel.bind(null,scope)} language={brand.editorial_profile.language} />
+        {brand.editorial_profile.platforms.includes('instagram') && <ReelPacket key={project} scope={scope}
+          revision={brand.strategy_revision} today={today} language={brand.editorial_profile.language}
+          titles={items.filter(r=>r.format==='Reels storyboard').map(r=>r.title)}
+          occupied={items.flatMap(r=>[r.scheduled_on,r.planned_on].filter((d): d is string=>!!d))} />}
         <details className="new-draft">
           <summary><Plus size={18} aria-hidden />Новый материал</summary>
           <CreatePublicationForm action={action} />
@@ -76,7 +81,7 @@ export function ProjectWorkspace({ scope, workspace, linked, adaptation, startIn
         {selected.format==='Reels storyboard' && !linked && ' Можно скачать пробный ролик.'}</p>}
       {selected.format === 'Reels storyboard' && selected.body.trim() && !linked && role !== 'reviewer' &&
         ['draft', 'in_review', 'approved', 'scheduled'].includes(selected.status) &&
-        <ReelStudio key={selected.id} startOpen={startInStudio} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
+        <ReelStudio memoryKey={[viewer,tenant,project,selected.id].join('/')} key={viewer+selected.id} startOpen={startInStudio} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
           edit={editable && selected.status==='draft' ? {id:selected.id,title:selected.title,action} : undefined}
           release={release ? release + '&as=txt' : null} />}
       <div key={`${selected.id}/${selected.revision}`}>

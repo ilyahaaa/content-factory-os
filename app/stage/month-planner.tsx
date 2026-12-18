@@ -131,7 +131,7 @@ export function MonthPlanner({today, language, formats, evidence, occupied, seed
       <p>Threads оценивается отдельно. Результат сравнения не доказывает причину.</p>
     </details>
     {!items.length ? <>
-      <p className="stage-hint">Подбор по правилам. Выше идут темы с большей оценкой. Занятые дни пропускаются. Личные заметки остаются во вкладке.</p>
+      <p className="stage-hint">Подбор по правилам. Выше идут темы с большей оценкой. Занятые дни пропускаются. Фразы «в первом кадре» и «в финале» меняют подачу Reels. Текст заметок остаётся во вкладке.</p>
       <button className="button primary" onClick={generate}>Предложить план</button>
     </> : <>
       <p className="stage-hint">Отметьте идеи для календаря. Остальные останутся здесь до выхода со страницы.</p>

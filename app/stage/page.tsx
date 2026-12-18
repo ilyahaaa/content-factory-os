@@ -117,7 +117,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         {section === 'storytelling' && <Storytelling client={session.client} scope={scope} role={workspace.role} tab={tab} selected={item} template={template} />}
         {section === 'visual' && workspace.selected?.format === 'Carousel' &&
           <Multimedia scope={scope} item={workspace.selected} client={session.client} role={workspace.role} brand={workspace.brand} report={linked?.data} />}
-        {section === 'drafts' && <ProjectWorkspace key={scope.project} scope={scope} workspace={workspace} startInStudio={step==='mount'} canExport={!!launch?.data && !launch.error} linked={linked?.data} adaptation={adaptation} />}
+        {section === 'drafts' && <ProjectWorkspace viewer={session.userId} key={scope.project} scope={scope} workspace={workspace} startInStudio={step==='mount'} canExport={!!launch?.data && !launch.error} linked={linked?.data} adaptation={adaptation} />}
         {section === 'strategy' && <><StrategyCenter client={session.client} scope={scope} role={workspace.role} brand={workspace.brand} requestedStep={step} timeZone={workspace.project.editorial_timezone} />
               <ProjectStrategyPanel repo={repo} scope={scope} workspace={workspace} /></>}
         {section === 'calendar' && tab === 'month' ?

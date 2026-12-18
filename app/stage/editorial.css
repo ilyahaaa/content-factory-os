@@ -52,7 +52,7 @@
 .editorial-stage .launch-project .button:hover:enabled { background:white; }
 .launch-project .stage-error { color:#771f12; background:#fff3ec; padding:10px; }
 .editorial-stage .quick-reel { border-color:var(--violet); }
-.quick-reel summary { background:var(--violet); color:#fff; border-radius:11px; }
+.editorial-stage .quick-reel summary { background:var(--violet); color:#fff; border-radius:11px; }
 .quick-reel .stage-hint { margin-bottom:12px; }
 .editorial-nav {
   display: grid; grid-template-columns: 1fr 1.1fr .8fr; align-items: start; padding: 4px;
@@ -246,3 +246,12 @@
 .month-plan .month-picked:has([role=alert]) { position:static; }
 .month-plan .month-row :is(input,select,summary) { scroll-margin-block:80px; }
 .month-plan a { text-decoration:underline; color:var(--violet); }
+
+.packet-content { padding: 5px 16px 16px; overflow-wrap:anywhere; }
+.packet-content > .button { width:100%; margin-top:8px; position:relative; }
+.packet-content input[type=file] { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+.packet-content label:focus-within { outline:2px solid var(--violet); }
+.packet-content .audit { border-bottom:1px solid var(--line); }
+.packet-content ol { margin:0; padding:0 0 0 18px; font-size:.92rem; color:var(--muted); }
+.packet-content li { margin-bottom:12px; }
+.packet-content li strong { color:var(--ink); }

@@ -6,6 +6,8 @@ import { manualImportState, manualProvider } from '../../lib/production/manual';
 import type { Scope } from '../../lib/stage/database';
 import { parseDailyMetrics } from '../../lib/stage/metrics';
 import { experimentProfile, experimentReel, experimentTemplate, parseProjectTemplate } from '../../lib/stage/project-template';
+import { readReelPack, storyBody } from '../../lib/production/reel-pack';
+import { offsetDate } from '../../lib/stage/month';
 import { quickReel } from '../../lib/production/reel';
 import { stagePath } from '../../lib/stage/paths';
 import { RepositoryError, stageRepository } from '../../lib/stage/repository';
@@ -314,4 +316,43 @@ export async function simulatePublication(scope: Scope, publication: string, rev
   });
   if (error || !data) return { error: 'Для симуляции нужна текущая версия из расписания.' };
   return { message: 'Симуляция сохранена: ' + data.channel + ' · ' + data.scheduledOn };
+}
+
+// One acknowledged draft per request. A lost response stops the client loop.
+// Re-opening a packet only reuses identical drafts, never rewrites a matching title.
+export async function planStory(scope:Scope, revision:number, start:string, day:string, raw:string):
+  Promise<{id:string} | {error:string; recover?:string}> {
+  if (!isUuid(scope.tenant) || !isUuid(scope.project) || !validDate(start) || !validDate(day)) return unavailable;
+  const repo = await authorizedRepository();
+  if (!repo) return unavailable;
+  let id:string|undefined;
+  try {
+    const {role,brand} = await repo.workspace(scope);
+    if ((role!=='owner' && role!=='editor') || !brand.editorial_profile.platforms.includes('instagram')) {
+      return {error:'Для съёмки нужны права редактора и подключённый в настройках формат Reels.'};
+    }
+    if (revision!==brand.strategy_revision) return {error:'Настройки проекта изменились. Обновите страницу.'};
+    const pack=readReelPack(raw,brand.editorial_profile.language);
+    if(pack.stories.length!==1) return unavailable;
+    const story=pack.stories[0];
+    const body=storyBody(story,pack.language);
+    const match=await repo.reelByTitle(scope,story.title);
+    if (match) {
+      if (match.body===body && match.planned_on && match.status==='draft') return {id:match.id};
+      return {error:'Материал с таким названием уже есть. Проверьте его перед продолжением.',
+        recover:stagePath(scope.tenant,scope.project,match.id)};
+    }
+    const calendar=await repo.calendar(scope,4,true);
+    if (calendar.from!==start || day<start || day>=offsetDate(start,28) || calendar.planned.length>=100 ||
+        calendar.items.length>=100 || calendar.planned.some(r=>r.planned_on===day) ||
+        calendar.items.some(r=>r.scheduled_on===day)) return {error:'Дата занята или план изменился. Обновите календарь.'};
+    const fields = {p_tenant:scope.tenant,p_project:scope.project,p_title:story.title,p_format:'Reels storyboard' as const};
+    id=await repo.applyPublication({...fields,p_action:'create',p_initial_status:'draft'});
+    await repo.applyPublication({...fields,p_action:'edit',p_publication:id,p_revision:1,p_body:body});
+    await repo.setEditorialIntent(scope,id,2,day);
+    return {id};
+  } catch {
+    return {error:'Сохранение остановлено. Проверьте текст и дату в проекте перед повтором.',
+      recover:stagePath(scope.tenant,scope.project,id)};
+  }
 }

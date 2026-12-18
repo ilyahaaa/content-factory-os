@@ -64,6 +64,10 @@ try {
     expression: 'document.readyState === "complete" && document.querySelector(".today-lead")?.innerText.includes("Два маршрута домой")',
     returnByValue: true,
   })).result.value);
+  assert.ok(await evaluate(`(() => {
+    const style=getComputedStyle(document.querySelector('.quick-reel summary'));
+    return style.color!==style.backgroundColor;
+  })()`),'New Reel must be readable');
   const today = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   await writeFile(output + '/today-mobile.png', Buffer.from(today.data, 'base64'));
   await send('Runtime.evaluate', { expression: 'document.querySelector(".today-lead").click()' });
@@ -253,4 +257,15 @@ async function captureStarter(projectUrl) {
   await waitFor('one legacy calendar entry',()=>evaluate(`
     document.querySelectorAll('#month-drafts a').length===1 && document.querySelectorAll('.month-row').length===7
   `));
+  await evaluate('document.querySelector(".editorial-nav a").click()');
+  await waitFor('prepared stories',()=>evaluate('!!document.querySelector(".story-packet summary")'));
+  await evaluate('document.querySelector(".story-packet summary").click()');
+  await waitFor('four weeks of scripts',()=>evaluate('document.querySelectorAll(".packet-content ol").length===8'));
+  await evaluate('document.querySelector(".story-packet").scrollIntoView()');
+  await writeFile(output+'/packet-mobile.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  await evaluate('document.querySelector(".packet-content button.primary").click()');
+  await waitFor('imported storyboard',()=>evaluate('document.querySelectorAll(".reel[open] .shot-plan li").length===4'));
+  assert.ok(await evaluate('document.querySelector(".shot-plan li").innerText.includes("хлеб")'));
+  await evaluate('document.querySelector(".editorial-nav a").click()');
+  await waitFor('no duplicates on packet reopen',()=>evaluate('document.querySelector(".story-packet")?.textContent.includes("Все названия уже есть")'));
 }

@@ -1,3 +1,4 @@
+import { quickReel, shootingList } from './reel.ts';
 import { requireZeroCostProvider } from './providers.ts';
 import type { ProjectStrategy, Scope, ServerPublication } from '../stage/database';
 
@@ -55,11 +56,20 @@ export function parseManualImport(binding: ManualBinding, raw: unknown) {
     return value.trim();
   }
   const title = text(parsed.title, 160);
-  const parts = parsed.sections.map((section: unknown) => {
+  const parts: string[] = parsed.sections.map((section: unknown) => {
     if (!section || typeof section !== 'object' || Object.keys(section).length !== 2 ||
         !('heading' in section) || !('text' in section)) throw new Error(invalid);
     return text(section.heading, 80) + '\n' + text(section.text, 2500);
   });
+  if (binding.format==='Reels storyboard') {
+    const scenes=shootingList(parts.join('\n\n'));
+    const bad=parts.some(part=>part.split(/\r?\n/u).filter(line=>/^(?:Caption|Титр):/iu.test(line)).length!==1);
+    if (bad || scenes.length!==parts.length || parts.some(p=>/\r?\n\s*\r?\n/u.test(p))) {
+      throw new Error('В каждой сцене нужна одна строка Caption: или Титр: без пустых строк внутри сцены.');
+    }
+    quickReel(title,scenes.map(scene=>scene.caption).join('\n'));
+    if(scenes.some(s=>!s.caption)) throw new Error('Добавьте короткий титр к каждой сцене.');
+  }
   if (parsed.version === 2) {
     if (!Array.isArray(parsed.unverifiedClaims) || parsed.unverifiedClaims.length > 12 ||
         !Array.isArray(parsed.candidateSources) || parsed.candidateSources.length > 8) throw new Error(invalid);

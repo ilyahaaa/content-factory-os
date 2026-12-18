@@ -123,7 +123,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
         {section === 'calendar' && tab === 'month' ?
           <MonthCalendar repo={repo} scope={scope} workspace={workspace} /> :
           (section === 'queue' || section === 'calendar' || section === 'diagnostics') &&
-          <ProjectOverview repo={repo} scope={scope} view={section} />}
+          <ProjectOverview repo={repo} scope={scope} view={section} workspace={workspace} />}
       </>}
     </main>
   </div>;

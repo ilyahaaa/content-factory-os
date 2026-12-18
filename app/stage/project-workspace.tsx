@@ -9,6 +9,8 @@ import { metricRecommendation } from '../../lib/stage/metrics';
 import { stagePath } from '../../lib/stage/paths';
 import { type adaptationSource, editorialDay, formatNames, nextMaterial, perThousand, stageStatusLabels } from '../../lib/stage/editorial';
 import { ArrowRight, Plus } from 'lucide-react';
+import { savedCover } from '../../lib/production/edition';
+import { CoverDownload } from './reel-cover';
 import { ReelPacket } from './reel-packet';
 import { ReelStudio } from './reel-studio';
 import { CopyText } from './copy-text';
@@ -39,6 +41,7 @@ export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation,
     ? { ...scope, id: selected.id, revision: selected.revision, format: selected.format } : null;
   const suggestions = brand.editorial_profile ? editorialIdeas(brand.editorial_profile) : [];
   const carousel = selected?.format === 'Carousel' ? carouselSlides(selected.title, selected.body) : null;
+  const cover = selected && !linked && role!=='reviewer' ? savedCover(selected) : null;
   const today = editorialDay(workspace.project.editorial_timezone);
   const focus = nextMaterial(items, role, today);
   const focusDay = focus?.scheduled_on ?? focus?.planned_on;
@@ -61,7 +64,7 @@ export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation,
       </Link>}
       {canRun(role, 'create') && <>
         <QuickReelForm action={startReel.bind(null,scope)} language={brand.editorial_profile.language} />
-        {brand.editorial_profile.platforms.includes('instagram') && <ReelPacket key={project} scope={scope}
+        {brand.editorial_profile.platforms.includes('instagram') && <ReelPacket key={[viewer,tenant,project].join('/')} viewer={viewer} scope={scope}
           revision={brand.strategy_revision} today={today} language={brand.editorial_profile.language}
           titles={items.filter(r=>r.format==='Reels storyboard').map(r=>r.title)}
           occupied={items.flatMap(r=>[r.scheduled_on,r.planned_on].filter((d): d is string=>!!d))} />}
@@ -84,6 +87,8 @@ export function ProjectWorkspace({ viewer, scope, workspace, linked, adaptation,
         <ReelStudio memoryKey={[viewer,tenant,project,selected.id].join('/')} key={viewer+selected.id} startOpen={startInStudio} revision={selected.revision} body={selected.body} language={brand.editorial_profile.language}
           edit={editable && selected.status==='draft' ? {id:selected.id,title:selected.title,action} : undefined}
           release={release ? release + '&as=txt' : null} />}
+      {cover && <CoverDownload key={selected.id+'/'+selected.revision} cover={cover} revision={selected.revision}
+        body={selected.body} release={release}/>}
       <div key={`${selected.id}/${selected.revision}`}>
         <p className="stage-hint">{formatNames[selected.format]} · {stageStatusLabels[selected.status]} · Версия {selected.revision}
           {selected.scheduled_on && <> · <time dateTime={selected.scheduled_on}>{selected.scheduled_on}</time></>}</p>

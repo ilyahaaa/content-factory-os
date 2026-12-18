@@ -3,14 +3,18 @@ import { appMode, stageConfig } from './lib/stage/config';
 import { stageClient } from './lib/stage/client';
 
 export async function proxy(request: NextRequest) {
+  const mode = appMode();
+  if (mode === 'telegram-ingress') return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const config = stageConfig();
   const stagingRoute = request.nextUrl.pathname === '/stage' || request.nextUrl.pathname.startsWith('/stage/');
   if (!stagingRoute) {
-    if (appMode() === 'demo') return NextResponse.next();
-    return NextResponse.redirect(new URL('/stage', request.url));
+    if (mode === 'demo') return NextResponse.next();
+    const response = NextResponse.redirect(new URL('/stage', config?.origin ?? request.url));
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
   }
 
   let response = NextResponse.next({ request });
-  const config = stageConfig();
   if (config) {
     const client = stageClient(config, {
       getAll: () => request.cookies.getAll(),

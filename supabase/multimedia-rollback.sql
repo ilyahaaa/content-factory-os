@@ -1,0 +1,11 @@
+begin;
+drop trigger if exists require_visual_review on public.publications;
+drop function if exists cfos_private.require_visual_review();
+drop function if exists public.cfos_multimedia_write(uuid,uuid,uuid,integer,text,jsonb);
+drop function if exists public.cfos_media_upload(uuid,uuid,text,text,text,text,integer,integer,numeric,text);
+drop function if exists public.cfos_media_read(uuid,uuid,uuid);
+drop function if exists public.cfos_media_clear(uuid,uuid,uuid);
+drop table if exists public.multimedia_boards;
+drop table if exists cfos_private.multimedia_bytes;
+drop table if exists public.multimedia_assets;
+commit;

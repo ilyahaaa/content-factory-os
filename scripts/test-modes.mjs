@@ -19,7 +19,8 @@ async function withServer(mode, configured, verify) {
   const env = {
     ...process.env, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production',
     CFOS_MODE: mode ?? '', CFOS_SUPABASE_URL: '', CFOS_SUPABASE_PUBLISHABLE_KEY: '', CFOS_STAGE_ORIGIN: '',
-    TELEGRAM_BOT_TOKEN: '', TELEGRAM_WEBHOOK_URL: '', TELEGRAM_WEBHOOK_SECRET: '', TELEGRAM_DATABASE_URL: '',
+    TELEGRAM_BOT_ID: '', TELEGRAM_BOT_TOKEN: '', TELEGRAM_WEBHOOK_URL: '', TELEGRAM_WEBHOOK_SECRET: '',
+    TELEGRAM_DATABASE_URL: '', TELEGRAM_DATABASE_CA_PEM: '',
   };
   if (configured) Object.assign(env, {
     CFOS_SUPABASE_URL: 'http://127.0.0.1:1',
@@ -30,6 +31,7 @@ async function withServer(mode, configured, verify) {
     TELEGRAM_WEBHOOK_SECRET: 'test_only_webhook_secret_with_32_chars',
     TELEGRAM_DATABASE_URL: 'postgresql://cfos_telegram_login:fixture@127.0.0.1:1/postgres',
   });
+  if (configured && mode === 'staging') env.TELEGRAM_BOT_ID = '314';
   const child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)],
     { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
@@ -77,13 +79,23 @@ for (const mode of [undefined, 'staging']) {
   });
 }
 
-await withServer('staging', true, async (get, origin) => {
+await withServer('staging', true, async get => {
   const stage = await get('/stage');
   assert.equal(stage.status, 307);
   assert.equal(stage.headers.get('location'), '/stage/login');
   const login = await get('/stage/login');
   assert.match(login.headers.get('cache-control'), /no-store/);
-  assert.match(await login.text(), /Sign in to Content Factory OS/);
+  assert.match(await login.text(), /Вход в Content Factory OS/);
+  assert.equal((await get('/api/telegram/webhook', { method: 'POST' })).status, 503);
+});
+
+await withServer('telegram-ingress', true, async (get, origin) => {
+  for (const path of ['/', '/stage', '/stage/login', '/content-studio', '/calendar', '/ai-team', '/analytics', '/brand-brain', '/settings']) {
+    const response = await get(path);
+    assert.equal(response.status, 404, path);
+    assert.equal(await response.text(), '', path);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+  }
 
   const path = '/api/telegram/webhook';
   const headers = { host: 'pilot.example.test', 'x-forwarded-proto': 'https', 'content-type': 'application/json' };

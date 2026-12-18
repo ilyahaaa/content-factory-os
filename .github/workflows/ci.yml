@@ -17,12 +17,30 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Require Git-triggered Vercel deployments to be disabled
+        run: node -e "require('node:assert/strict').equal(require('./vercel.json').git.deploymentEnabled, false)"
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npm run test:modes
+      - name: Install media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Prepare synthetic HEVC upload
+        run: bash scripts/test-private-media.sh
+      - name: Capture synthetic editorial artifacts
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/issue-19-telegram-milestone'
+        run: bash scripts/capture-synthetic-artifacts.sh "$RUNNER_TEMP/cfos-synthetic"
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/issue-19-telegram-milestone'
+        with:
+          name: cfos-synthetic-editorial-artifacts
+          path: ${{ runner.temp }}/cfos-synthetic/
+          if-no-files-found: error
+          retention-days: 14
 
   postgres:
     runs-on: ubuntu-latest
@@ -31,4 +49,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: bash scripts/test-db.sh
+          cache: npm
+      - run: npm ci
+      - run: npm run test:db
+      - run: bash scripts/test-telegram-tls.sh

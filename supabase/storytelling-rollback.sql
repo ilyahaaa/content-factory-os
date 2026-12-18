@@ -1,0 +1,11 @@
+begin;
+drop trigger if exists guard_story_copy on public.publications;
+drop function if exists cfos_private.guard_story_copy();
+drop function if exists public.cfos_story_produce(uuid,uuid,uuid,integer,text,integer[]);
+drop table if exists public.storytelling_publications;
+drop function if exists public.cfos_story_public_report(uuid,uuid,uuid,integer);
+drop function if exists public.cfos_storytelling_approve(uuid,uuid,uuid,integer);
+drop function if exists public.cfos_storytelling_save(uuid,uuid,text,uuid,integer,jsonb);
+drop function if exists cfos_private.valid_story_report(jsonb);
+drop table if exists public.storytelling_versions;
+commit;

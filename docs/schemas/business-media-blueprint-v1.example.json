@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "contentLanguage": "en",
+  "authorDNA": {
+    "publicPersona": "Fictional host",
+    "values": "Care and curiosity",
+    "livedExperience": "Only consented experiences that can be verified",
+    "boundaries": "No identifying or financial information",
+    "signature": "One observation, one source"
+  },
+  "strategy": {
+    "topic": "A fictional town and its daily routines",
+    "geography": "Fictional town used in the launch rehearsal",
+    "objectives": "Synthetic planning note. Replace during editorial review.",
+    "resources": "Synthetic planning note. Replace during editorial review.",
+    "constraints": "Synthetic planning note. Replace during editorial review.",
+    "owner_role": "Synthetic planning note. Replace during editorial review.",
+    "audience": "Curious readers",
+    "advantages": "Synthetic planning note. Replace during editorial review.",
+    "budget": "Synthetic planning note. Replace during editorial review.",
+    "channels": "instagram, threads",
+    "cadence": "One editorial rehearsal per day",
+    "revenue_methods": "Synthetic planning note. Replace during editorial review.",
+    "positioning": "Short documentary notes about everyday choices.",
+    "mission": "Show ordinary routines with transparent sources.",
+    "value": "Synthetic planning note. Replace during editorial review.",
+    "difference": "Synthetic planning note. Replace during editorial review.",
+    "promise": "Synthetic planning note. Replace during editorial review.",
+    "standards": "Review every caption and visual before release.",
+    "fact_check": "Synthetic planning note. Replace during editorial review.",
+    "sources": "Synthetic planning note. Replace during editorial review.",
+    "monetization": "Hypothesis only: a sponsored guide, subject to review.",
+    "pillars": "Synthetic planning note. Replace during editorial review.",
+    "business_goals": "Synthetic planning note. Replace during editorial review.",
+    "audience_goals": "Synthetic planning note. Replace during editorial review.",
+    "revenue_goals": "Synthetic planning note. Replace during editorial review.",
+    "kpis": "Synthetic planning note. Replace during editorial review.",
+    "milestones": "Synthetic planning note. Replace during editorial review.",
+    "hypotheses": "Synthetic planning note. Replace during editorial review.",
+    "priorities": "Synthetic planning note. Replace during editorial review.",
+    "risks": "Synthetic planning note. Replace during editorial review.",
+    "strategy_resources": "Synthetic planning note. Replace during editorial review.",
+    "success": "Synthetic planning note. Replace during editorial review.",
+    "daily_target": "1",
+    "monthly": "Synthetic planning note. Replace during editorial review.",
+    "market": [
+      {
+        "finding": "Synthetic candidate for validation.",
+        "source": "https://example.com/",
+        "date": "2024-12-29",
+        "status": "hypothesis"
+      }
+    ],
+    "competitors": [
+      {
+        "name": "Fictional comparator",
+        "accounts": "Synthetic fixture only",
+        "niche": "Synthetic fixture only",
+        "positioning": "Synthetic fixture only",
+        "audience": "Synthetic fixture only",
+        "platforms": "Synthetic fixture only",
+        "pillars": "Synthetic fixture only",
+        "cadence": "Synthetic fixture only",
+        "engagement": "Synthetic fixture only",
+        "hooks": "Synthetic fixture only",
+        "strengths": "Synthetic fixture only",
+        "weaknesses": "Synthetic fixture only",
+        "promotion": "Synthetic fixture only",
+        "monetization": "Synthetic fixture only",
+        "date": "2024-12-29",
+        "source": "https://example.com/"
+      }
+    ],
+    "segments": [
+      {
+        "name": "Curious readers",
+        "needs": "Context for everyday routines",
+        "motivation": "Practical stories",
+        "barriers": "Unclear sourcing"
+      }
+    ]
+  },
+  "brandBook": {
+    "toneOfVoice": "Plainspoken and specific",
+    "visuals": "Documentary Field Notes",
+    "editorialBoundaries": "No private documents or personal details",
+    "typography": "Large serif headlines",
+    "formats": "Portrait 1080 × 1350",
+    "palette": {
+      "ink": "#121212",
+      "paper": "#F4F1E8",
+      "midnight": "#142433",
+      "graphite": "#303234",
+      "accent": "#B85C48"
+    }
+  },
+  "series": [
+    {
+      "id": "morning-notes",
+      "title": "Morning Notes",
+      "description": "Small rituals in a fictional town",
+      "audience": "Curious readers",
+      "objective": "Practice sourcing and visual storytelling",
+      "cadence": "Weekly"
+    }
+  ],
+  "weeklyPlan": {
+    "start": "2024-12-23",
+    "entries": [
+      {
+        "topic": "Morning steps",
+        "format": "Carousel",
+        "channel": "instagram",
+        "date": "2024-12-29",
+        "hook": "First light on the steps",
+        "cta": "Save for later",
+        "segment": "Curious readers",
+        "goal": "Practice a visual review",
+        "materials": "Licensed synthetic rehearsal assets",
+        "sources": "See asset records"
+      }
+    ]
+  },
+  "growth": {
+    "activeMode": "adaptive",
+    "adaptive": "Review one weekly release and adjust after evidence.",
+    "aggressive": "Test a higher cadence only after owner approval and capacity review."
+  },
+  "currency": {
+    "baseCurrency": "RUB",
+    "reportingCurrency": "RUB/USD",
+    "publicCurrency": "USD",
+    "exchangeRateSource": "cbr",
+    "publicRoundingMinor": 500,
+    "editorialRules": "Use USD for public monetary figures. Link the approved source. Do not publish private amounts."
+  }
+}

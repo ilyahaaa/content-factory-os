@@ -1,9 +1,9 @@
 type Env = Record<string, string | undefined>;
-type StageConfig = { url: string; key: string; secureCookies: boolean };
-export type Mode = 'demo' | 'staging' | 'unconfigured';
+type StageConfig = { url: string; origin: string; key: string; secureCookies: boolean };
+export type Mode = 'demo' | 'staging' | 'telegram-ingress' | 'unconfigured';
 
 export function appMode(env: Env = process.env): Mode {
-  if (env.CFOS_MODE === 'demo' || env.CFOS_MODE === 'staging') return env.CFOS_MODE;
+  if (env.CFOS_MODE === 'demo' || env.CFOS_MODE === 'staging' || env.CFOS_MODE === 'telegram-ingress') return env.CFOS_MODE;
   return env.CFOS_MODE === undefined && env.NODE_ENV === 'development' ? 'demo' : 'unconfigured';
 }
 
@@ -37,6 +37,6 @@ export function stageConfig(env: Env = process.env): StageConfig | undefined {
   const site = validOrigin(env.CFOS_STAGE_ORIGIN);
   const key = env.CFOS_SUPABASE_PUBLISHABLE_KEY;
   if (auth && site && key && isPublishableKey(key)) {
-    return { url: auth.origin, key, secureCookies: site.protocol === 'https:' };
+    return { url: auth.origin, origin: site.origin, key, secureCookies: site.protocol === 'https:' };
   }
 }

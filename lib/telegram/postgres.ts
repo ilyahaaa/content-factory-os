@@ -5,10 +5,10 @@ import type { Claim, Outcome } from './webhook';
 
 let pool: Pool | undefined;
 
-export function telegramStore(database: string) {
+export function telegramStore(database: string, ca?: string) {
   pool ??= new Pool({
-    connectionString: database, ssl: { rejectUnauthorized: true }, max: 3,
-    connectionTimeoutMillis: 4000, query_timeout: 5000, idleTimeoutMillis: 15000,
+    connectionString: database, ssl: { rejectUnauthorized: true, ca }, max: 1,
+    connectionTimeoutMillis: 4000, query_timeout: 5000, idleTimeoutMillis: 5000, allowExitOnIdle: true,
   });
   // Idle connections can be dropped by the provider. Never log credentials or payloads.
   if (!pool.listenerCount('error')) pool.on('error', () => {});

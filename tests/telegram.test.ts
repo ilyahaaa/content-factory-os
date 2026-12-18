@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { telegramConfig } from '../lib/telegram/config.ts';
+import { telegramConfig, telegramPairingBotId } from '../lib/telegram/config.ts';
 import { handleTelegramWebhook, telegramTransport } from '../lib/telegram/webhook.ts';
 
 const webhook = 'https://pilot.example.test/api/telegram/webhook';
@@ -41,6 +41,13 @@ const denied = {
 
 test('configuration is fail-closed with explicit staging, HTTPS and a least-privilege login', () => {
   assert.equal(telegramConfig(env)?.botId, botId);
+  assert.equal(telegramConfig({ ...env, CFOS_MODE: 'telegram-ingress' })?.botId, botId);
+  assert.equal(telegramConfig({ ...env, TELEGRAM_BOT_ID: '314' }), undefined);
+  assert.equal(telegramPairingBotId({ CFOS_MODE: 'staging', TELEGRAM_BOT_ID: '314' }), botId);
+  assert.equal(telegramPairingBotId({ CFOS_MODE: 'staging', TELEGRAM_BOT_ID: '9007199254740992' }), undefined);
+  assert.equal(telegramPairingBotId({ ...env, CFOS_MODE: 'telegram-ingress' }), undefined);
+  assert.equal(telegramPairingBotId(env), botId);
+  assert.equal(telegramConfig({ ...env, TELEGRAM_DATABASE_CA_PEM: 'not a certificate' }), undefined);
   assert.equal(telegramConfig({ ...env, CFOS_MODE: 'demo' }), undefined);
   assert.equal(telegramConfig({ ...env, TELEGRAM_WEBHOOK_URL: webhook.replace('https:', 'http:') }), undefined);
   assert.equal(telegramConfig({ ...env, TELEGRAM_WEBHOOK_URL: webhook + '?token=wrong' }), undefined);
@@ -48,6 +55,24 @@ test('configuration is fail-closed with explicit staging, HTTPS and a least-priv
   assert.equal(telegramConfig({ ...env, TELEGRAM_WEBHOOK_SECRET: 'short' }), undefined);
   assert.equal(telegramConfig({ ...env, TELEGRAM_DATABASE_URL: env.TELEGRAM_DATABASE_URL.replace('cfos_telegram_login.sample', 'postgres') }), undefined);
   assert.equal(telegramConfig({ ...env, TELEGRAM_DATABASE_URL: env.TELEGRAM_DATABASE_URL + '?sslmode=disable' }), undefined);
+});
+
+test('Vercel permits webhook configuration only on production ingress', () => {
+  const hosted = { ...env, VERCEL: '1', VERCEL_ENV: 'production' };
+  assert.equal(telegramConfig(hosted), undefined);
+  assert.equal(telegramPairingBotId(hosted), undefined);
+  assert.equal(telegramPairingBotId({ ...hosted, TELEGRAM_BOT_ID: '314' }), botId);
+
+  const ingress = { ...hosted, CFOS_MODE: 'telegram-ingress' };
+  assert.equal(telegramConfig(ingress)?.botId, botId);
+  for (const target of ['preview', 'development', '', undefined]) {
+    assert.equal(telegramConfig({ ...ingress, VERCEL_ENV: target }), undefined);
+  }
+  assert.equal(telegramConfig({ ...ingress, VERCEL: undefined, VERCEL_ENV: 'preview' }), undefined);
+  assert.equal(telegramConfig({ ...ingress, VERCEL_TARGET_ENV: 'production' })?.botId, botId);
+  assert.equal(telegramConfig({ ...ingress, VERCEL_TARGET_ENV: 'pilot-preview' }), undefined);
+  assert.equal(telegramConfig({ ...env, VERCEL: '' }), undefined);
+  assert.equal(telegramConfig({ ...env, VERCEL_TARGET_ENV: 'preview' }), undefined);
 });
 
 test('webhook rejects other methods, incomplete config, wrong origin or path, bad secret and invalid encodings before intake', async () => {
@@ -71,7 +96,7 @@ test('webhook rejects other methods, incomplete config, wrong origin or path, ba
 
 test('group, bot, stale and unrelated updates cannot reach the database', async () => {
   for (const body of [fixture({ chat: { type: 'group', id: -1 } }), fixture({ from: { id: 1, is_bot: true } }),
-    fixture({ date: now / 1000 - 86401 }), fixture({ text: '/start' }), { update_id: 7, edited_message: {} }]) {
+    fixture({ date: now / 1000 - 86401 }), fixture({ text: '/start invalid-code' }), { update_id: 7, edited_message: {} }]) {
     assert.equal((await handleTelegramWebhook(request(body), config, denied)).status, 200);
   }
 });
